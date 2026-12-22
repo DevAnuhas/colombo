@@ -1,4 +1,4 @@
-import type { Collision } from './Collision'
+import type { Collision, Obstacle } from './Collision'
 
 export interface Controls { throttle: number; steer: number; brake: boolean }
 
@@ -19,7 +19,8 @@ export class Vehicle {
   speed = 0
   steer = 0
   collisions = 0
-  lastHit: 'building' | 'water' | null = null
+  lastHit: Obstacle | null = null
+  braking = false
   private touching = false
 
   constructor(private readonly collision: Collision, private readonly bounds: { x0: number; z0: number; x1: number; z1: number }) {}
@@ -30,7 +31,8 @@ export class Vehicle {
 
   step(dt: number, input: Controls) {
     const { speed } = this
-    if (input.brake || input.throttle * speed < -0.1) this.speed -= Math.sign(speed) * Math.min(Math.abs(speed), BRAKE * dt)
+    this.braking = input.brake || input.throttle * speed < -0.1
+    if (this.braking) this.speed -= Math.sign(speed) * Math.min(Math.abs(speed), BRAKE * dt)
     else if (input.throttle > 0) this.speed += ENGINE * (1 - speed / MAX_SPEED) * dt
     else if (input.throttle < 0) this.speed = Math.max(-MAX_REVERSE, speed - ENGINE * 0.6 * dt)
     else this.speed -= Math.sign(speed) * Math.min(Math.abs(speed), DRAG * dt)
@@ -55,7 +57,7 @@ export class Vehicle {
         if (!h) continue
         clean = false
         hit = true
-        this.lastHit = h.wet ? 'water' : 'building'
+        this.lastHit = h.what
         this.x += h.nx * h.depth
         this.z += h.nz * h.depth
         // Pushing one end turns the body along the wall instead of pinning it.

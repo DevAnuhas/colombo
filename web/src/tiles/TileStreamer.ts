@@ -1,12 +1,16 @@
-import { BufferAttribute, BufferGeometry, Group, Mesh, Sphere, Vector3, type Material, type Scene } from 'three'
+import { BufferAttribute, BufferGeometry, Group, Mesh, Sphere, Vector2, Vector3, type Material, type Scene, type WebGLRenderer } from 'three'
 import type { Collision } from '../ride/Collision'
-import type { DecodedMesh, DecodedTile, DecodeReply, Manifest, MeshKind, TileRef } from './format'
+import type { Fields } from '../world/surfaces'
+import { MIRRORED } from '../world/water'
+import type { DecodedMesh, DecodedTile, DecodeReply, DecodeRequest, Manifest, MeshKind, TileRef } from './format'
 
 const LOAD_RADIUS = 900 // metres from the player to the nearest edge of a tile
 const MAX_TILES = 80 // a full radius is about 60 tiles; the rest is the LRU tail
 const MAX_IN_FLIGHT = 6
 const ATTACH_PER_FRAME = 2 // GPU uploads happen on attach, so spread them out
 const RETRY_MS = 4000
+const RELIEF_IN = 210 // ledges, awnings, kerbs and railings are built inside this distance...
+const RELIEF_OUT = 300 // ...and dropped beyond this one
 
 export class TileStreamer {
   /** Insertion order is recency: the first entry is the least recently needed tile. */
@@ -15,7 +19,12 @@ export class TileStreamer {
   private readonly retryAt = new Map<string, number>()
   private readonly arrived: { id: string; tile: DecodedTile }[] = []
   private readonly worker = new Worker(new URL('./decode.worker.ts', import.meta.url), { type: 'module' })
+  /** Tiles whose close-up detail is asked for or attached. */
+  private readonly relief = new Set<string>()
+  private readonly carved: { id: string; mesh: DecodedMesh }[] = []
   private wanted = new Set<string>()
+  /** Water surfaces currently in the scene, for the mirror. */
+  readonly water: Mesh[] = []
 
   constructor(
     private readonly scene: Scene,
@@ -23,10 +32,13 @@ export class TileStreamer {
     private readonly materials: Record<MeshKind, Material>,
     private readonly collision: Collision,
     private readonly baseUrl: string,
+    private readonly fields: Fields,
+    private readonly renderer: WebGLRenderer,
   ) {
     this.worker.onmessage = ({ data }: MessageEvent<DecodeReply>) => {
       this.inFlight.delete(data.id)
       if ('tile' in data) return void this.arrived.push(data)
+      if ('relief' in data) return void (data.relief && this.carved.push({ id: data.id, mesh: data.relief }))
       console.error(`tile ${data.id} failed: ${data.error}`)
       this.retryAt.set(data.id, performance.now() + RETRY_MS)
     }
@@ -49,11 +61,22 @@ export class TileStreamer {
       .sort((a, b) => a.distance - b.distance)
     this.wanted = new Set(near.map((t) => t.tile.id))
 
+    const carved = this.arrived.length ? undefined : this.carved.shift()
+    if (carved && this.relief.has(carved.id)) {
+      this.drop(carved.id, 'relief') // a tile left and re-entered quickly answers twice
+      this.loaded.get(carved.id)!.add(this.meshOf(carved.id, 'relief', carved.mesh))
+    }
     for (const { id, tile } of this.arrived.splice(0, ATTACH_PER_FRAME)) this.attach(id, tile)
     for (const { tile } of near.toReversed()) this.touch(tile.id)
     for (const { tile } of near) {
       if (this.inFlight.size >= MAX_IN_FLIGHT) break
       if (!this.loaded.has(tile.id) && !this.arrived.some((a) => a.id === tile.id)) this.request(tile.id, `${tile.id}.bin`)
+    }
+    for (const { tile: { id }, distance } of near) {
+      if (distance < RELIEF_IN && this.loaded.has(id) && !this.relief.has(id)) {
+        this.relief.add(id)
+        this.send({ id, relief: true })
+      } else if (distance > RELIEF_OUT && this.relief.delete(id)) this.drop(id, 'relief')
     }
     for (const id of this.loaded.keys()) {
       if (this.loaded.size <= MAX_TILES + 1) break
@@ -71,8 +94,10 @@ export class TileStreamer {
   private request(id: string, file: string) {
     if (this.inFlight.has(id) || performance.now() < (this.retryAt.get(id) ?? 0)) return
     this.inFlight.add(id)
-    this.worker.postMessage({ id, url: new URL(`${file}?v=${this.manifest.rev}`, this.baseUrl).href })
+    this.send({ id, url: new URL(`${file}?v=${this.manifest.rev}`, this.baseUrl).href })
   }
+
+  private send(message: DecodeRequest) { this.worker.postMessage(message) }
 
   private touch(id: string) {
     const group = this.loaded.get(id)
@@ -84,41 +109,73 @@ export class TileStreamer {
   private attach(id: string, tile: DecodedTile) {
     const group = new Group()
     group.name = id
-    for (const [kind, data] of Object.entries(tile.meshes) as [MeshKind, DecodedMesh][]) {
-      const mesh = new Mesh(geometryOf(data), this.materials[kind])
-      mesh.name = `${id}:${kind}`
-      mesh.position.set(tile.origin[0], 0, tile.origin[1])
-      mesh.scale.setScalar(data.scale)
-      mesh.castShadow = kind === 'buildings'
-      mesh.receiveShadow = kind === 'buildings' || kind === 'ground' || kind === 'marks'
-      group.add(mesh)
-    }
-    group.updateMatrixWorld(true)
-    group.traverse((o) => { o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false })
+    group.position.set(tile.origin[0], 0, tile.origin[1])
+    group.updateMatrixWorld()
+    group.matrixAutoUpdate = false
     this.scene.add(group)
     this.loaded.set(id, group)
+    for (const [kind, data] of Object.entries(tile.meshes) as [MeshKind, DecodedMesh][]) {
+      const mesh = this.meshOf(id, kind, data)
+      group.add(mesh)
+      if (kind === 'water') this.water.push(mesh)
+    }
     this.collision.add(id, tile.walls, tile.shore)
+    const ref = this.manifest.tiles.find((t) => t.id === id)
+    if (ref && tile.fields) {
+      const { patch, x, y } = this.fields.write(ref.tx, ref.tz, tile.fields)
+      this.renderer.copyTextureToTexture(patch, this.fields.texture, null, new Vector2(x, y))
+      patch.dispose()
+    }
+  }
+
+  private meshOf(id: string, kind: MeshKind, data: DecodedMesh) {
+    const mesh = new Mesh(geometryOf(data), this.materials[kind]), origin = this.loaded.get(id)!.position
+    mesh.name = `${id}:${kind}`
+    mesh.scale.setScalar(data.scale)
+    mesh.castShadow = kind === 'buildings' || kind === 'relief'
+    mesh.receiveShadow = kind !== 'water'
+    if (kind === 'buildings') mesh.layers.enable(MIRRORED)
+    mesh.updateMatrix()
+    mesh.matrixWorld.makeTranslation(origin.x, 0, origin.z).multiply(mesh.matrix)
+    mesh.matrixAutoUpdate = mesh.matrixWorldAutoUpdate = false
+    return mesh
+  }
+
+  /** Remove one kind of mesh from a tile, or all of them. */
+  private drop(id: string, kind?: MeshKind) {
+    const group = this.loaded.get(id)
+    for (const mesh of [...(group?.children ?? [])] as Mesh[]) {
+      if (kind && mesh.name !== `${id}:${kind}`) continue
+      group!.remove(mesh)
+      mesh.geometry.dispose()
+      const i = this.water.indexOf(mesh)
+      if (i >= 0) this.water.splice(i, 1)
+    }
   }
 
   private evict(id: string) {
-    const group = this.loaded.get(id)!
-    this.scene.remove(group)
-    for (const mesh of group.children as Mesh[]) mesh.geometry.dispose()
+    this.drop(id)
+    this.scene.remove(this.loaded.get(id)!)
     this.loaded.delete(id)
+    this.relief.delete(id)
+    this.send({ id, forget: true })
     this.collision.remove(id)
   }
 }
 
 function geometryOf(data: DecodedMesh) {
   const geometry = new BufferGeometry()
-  const pos = new BufferAttribute(data.pos, 4), nrm = new BufferAttribute(data.nrm, 4, true)
+  const pos = new BufferAttribute(data.pos, 4)
   geometry.setAttribute('position', pos)
-  geometry.setAttribute('normal', nrm)
-  // three declares position and normal as vec3. Bind the same buffers again to read their fourth component.
-  geometry.setAttribute('posTop', pos)
-  geometry.setAttribute('nrmSeed', nrm)
   geometry.setAttribute('tint', new BufferAttribute(data.col, 4, true))
-  if (data.uv) geometry.setAttribute('along', new BufferAttribute(data.uv, 2))
+  if (data.nrm && data.uv) {
+    // three declares position and normal as vec3. Bind the same buffers again to read their fourth component.
+    const nrm = new BufferAttribute(data.nrm, 4, true)
+    geometry.setAttribute('normal', nrm)
+    geometry.setAttribute('posTop', pos)
+    geometry.setAttribute('nrmSeed', nrm)
+    geometry.setAttribute('along', new BufferAttribute(data.uv, 4))
+  }
   geometry.setIndex(new BufferAttribute(data.idx, 1))
   const [x, y, z, radius] = data.sphere
   geometry.boundingSphere = new Sphere(new Vector3(x, y, z), radius)

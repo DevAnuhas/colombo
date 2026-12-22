@@ -1,0 +1,75 @@
+import { CanvasTexture, DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping, SRGBColorSpace, type WebGLRenderer } from 'three'
+import { SIGNS } from '../kit/styles'
+import { LAYERS, SIZE } from './layers'
+
+export interface Library { albedo: DataArrayTexture; normal: DataArrayTexture; signs: CanvasTexture }
+
+/** GLSL constants for the layer numbers, e.g. L_ASPHALT. */
+export const LAYER_DEFINES = LAYERS.map((name, i) => `#define L_${name.toUpperCase()} ${i}.0`).join('\n')
+
+export async function createLibrary(renderer: WebGLRenderer): Promise<Library> {
+  const worker = new Worker(new URL('./textures.worker.ts', import.meta.url), { type: 'module' })
+  const data = await new Promise<{ albedo: Uint8Array<ArrayBuffer>; normal: Uint8Array<ArrayBuffer> }>((resolve, reject) => {
+    worker.onmessage = (e) => resolve(e.data)
+    worker.onerror = (e) => reject(new Error(`texture worker: ${e.message}`))
+    worker.postMessage(null)
+  })
+  worker.terminate()
+  const anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy())
+  const array = (pixels: Uint8Array<ArrayBuffer>, colour: boolean) => {
+    const t = new DataArrayTexture(pixels, SIZE, SIZE, LAYERS.length)
+    t.colorSpace = colour ? SRGBColorSpace : NoColorSpace
+    t.wrapS = t.wrapT = RepeatWrapping
+    t.magFilter = LinearFilter
+    t.minFilter = LinearMipmapLinearFilter
+    t.generateMipmaps = true
+    t.anisotropy = anisotropy
+    t.needsUpdate = true
+    return t
+  }
+  const signs = signAtlas()
+  signs.anisotropy = anisotropy
+  return { albedo: array(data.albedo, true), normal: array(data.normal, false), signs }
+}
+
+/** Invented shop names in the three languages Colombo's streets are signed in. */
+const NAMES: [string, string?][] = [
+  ['NEW LANKA TEXTILES', 'නිව් ලංකා'], ['SRI MURUGAN STORES', 'ஸ்ரீ முருகன்'], ['CITY HARDWARE', 'සිටි හාඩ්වෙයාර්'], ['ROYAL TEA CENTRE', 'තේ'], ['ISLAND ELECTRICALS'],
+  ['SARAS SAREES', 'சாரீஸ்'], ['PEARL JEWELLERS', 'රන් ආභරණ'], ['OCEAN PHARMACY', 'ඔසුසල'], ['COLOMBO SPICE CO.', 'කුළුබඩු'], ['SUNRISE HOTEL', 'හෝටලය'], ['KOTTU HOUSE', 'කොත්තු'],
+  ['LUCKY MOBILE', 'ලකී'], ['NATIONAL BOOKS', 'පොත්'], ['A.R. TRADERS', 'வர்த்தகர்'], ['GOLDEN BAKERY', 'බේකරි'], ['VISION OPTICIANS'], ['METRO TAILORS', 'தையல்'], ['PALM JUICE BAR', 'බීම'],
+  ['LAKSHMI IMPORTS', 'லக்ஷ்மி'], ['STAR WATCH WORKS'], ['HARBOUR AGENCIES'], ['ASIAN LUGGAGE', 'බෑග්'], ['PETTAH PLASTICS', 'ප්ලාස්ටික්'], ['CEYLON GEMS', 'මැණික්'],
+]
+const BOARDS = [['#b3202a', '#fff'], ['#f2c21a', '#1c1c1c'], ['#0d4f8b', '#fff'], ['#f4f1e8', '#b3202a'], ['#0c6b45', '#fff'], ['#1c1c20', '#f2c21a'], ['#e36f1e', '#fff'], ['#f4f1e8', '#0d4f8b'], ['#5b1e63', '#ffe9b0']]
+
+function signAtlas() {
+  const cols = 4, rows = SIGNS / cols, w = 512, h = 128
+  const canvas = document.createElement('canvas')
+  canvas.width = cols * w
+  canvas.height = rows * h
+  const ctx = canvas.getContext('2d')!
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  for (let i = 0; i < SIGNS; i++) {
+    const x = (i % cols) * w, y = Math.floor(i / cols) * h, [name, local] = NAMES[i % NAMES.length], [back, ink] = BOARDS[(i * 5 + (i >> 3)) % BOARDS.length]
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(x, y, w, h)
+    ctx.clip()
+    ctx.fillStyle = back
+    ctx.fillRect(x, y, w, h)
+    if (i % 3 === 1) { ctx.fillStyle = ink; ctx.globalAlpha = 0.18; ctx.fillRect(x, y + h * 0.7, w, h * 0.3); ctx.globalAlpha = 1 }
+    if (i % 4 === 2) { ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(x + 54, y + h / 2, 36, 0, 7); ctx.fill(); ctx.fillStyle = back; ctx.font = '700 40px Arial'; ctx.fillText(name[0], x + 54, y + h / 2 + 2) }
+    const left = i % 4 === 2 ? 100 : 12, middle = x + (left + w - 12) / 2, room = w - 12 - left
+    ctx.fillStyle = ink
+    ctx.font = `${i % 2 ? '800' : '700'} ${local ? 54 : 64}px ${i % 5 === 0 ? 'Georgia, serif' : 'Arial, sans-serif'}`
+    ctx.fillText(name, middle, y + (local ? h * 0.36 : h * 0.52), room)
+    if (local) { ctx.font = '600 40px "Noto Sans Sinhala", "Noto Sans Tamil", "Sinhala MN", "Tamil MN", sans-serif'; ctx.fillText(local, middle, y + h * 0.76, room) }
+    ctx.strokeStyle = 'rgba(0,0,0,.35)'
+    ctx.lineWidth = 5
+    ctx.strokeRect(x + 2, y + 2, w - 4, h - 4)
+    ctx.restore()
+  }
+  const texture = new CanvasTexture(canvas)
+  texture.colorSpace = SRGBColorSpace
+  return texture
+}

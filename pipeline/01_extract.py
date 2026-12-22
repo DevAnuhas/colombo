@@ -24,6 +24,7 @@ def overture(layer):
 
 forced = load_overrides()  # e.g. Galle Face Hotel is mapped as tourism=hotel with no building tag
 buildings, parts, roads, rails, crossings, areas, osm_water = [], [], [], [], [], [], []
+trees, tree_rows, bus_stops = [], [], []
 
 with open(DATA / "core.geojsonseq") as f:
     for line in f:
@@ -44,6 +45,12 @@ with open(DATA / "core.geojsonseq") as f:
                 osm_water += polygons(geom)
             else:
                 areas.append({"class": tags.get("natural") or "pedestrian", "geom": geom})
+        elif kind == "Point" and (tags.get("natural") == "tree" or tags.get("highway") == "bus_stop"):
+            p = to_local(shape(feat["geometry"]))
+            if EXTENT.contains(p):
+                (trees if tags.get("natural") == "tree" else bus_stops).append({"id": fid, "geom": p, "tags": tags})
+        elif kind == "LineString" and tags.get("natural") == "tree_row":
+            tree_rows.append(to_local(shape(feat["geometry"])))
         elif kind == "LineString" and ("highway" in tags or "railway" in tags):
             underground = tags.get("tunnel", "no") != "no" or (tags.get("layer") or "0").startswith("-")
             if underground or tags.get("area") == "yes":
@@ -93,6 +100,8 @@ segments = [to_local(g) for row, g in overture("segment") if row["subtype"] == "
 save("layers", {
     "buildings": buildings, "parts": parts, "ml": ml, "roads": roads, "rails": rails, "crossings": crossings,
     "areas": areas, "ocean": ocean, "far": far, "lakes": lakes, "segments": segments,
+    "trees": trees, "tree_rows": tree_rows, "bus_stops": bus_stops,
 })
 print(f"extract: {len(buildings)} OSM buildings, {len(parts)} parts, {len(ml)} Overture ML footprints, "
-      f"{len(roads)} road/path ways, {len(rails)} rail ways, lakes {lakes.area / 1e4:.1f} ha")
+      f"{len(roads)} road/path ways, {len(rails)} rail ways, lakes {lakes.area / 1e4:.1f} ha, "
+      f"{len(trees)} trees, {len(tree_rows)} tree rows, {len(bus_stops)} bus stops")

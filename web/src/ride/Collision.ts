@@ -1,31 +1,44 @@
-/** 2D collision against building walls and shoreline, in a uniform grid keyed by world position. */
+/** 2D collision against walls, shoreline and posts in a uniform grid, plus whatever is moving nearby. */
 
 const CELL = 12
 const key = (cx: number, cz: number) => (cx + 4096) * 8192 + (cz + 4096)
 
-interface Segment { owner: string; wet: boolean; ax: number; az: number; bx: number; bz: number }
-export interface Hit { nx: number; nz: number; depth: number; wet: boolean }
+export type Obstacle = 'building' | 'water' | 'post' | 'traffic'
+/** A post is a segment without length, `r` thick. */
+interface Segment { owner: string; what: Obstacle; r: number; ax: number; az: number; bx: number; bz: number }
+export interface Hit { nx: number; nz: number; depth: number; what: Obstacle }
 
 export class Collision {
   private readonly cells = new Map<number, Segment[]>()
   private readonly cellsOf = new Map<string, Set<number>>()
+  /** Circles around passing vehicles, replaced every frame: x, z, radius repeated. */
+  movers: number[] = []
 
   add(owner: string, walls: Float32Array, shore: Float32Array) {
-    const touched = new Set<number>()
-    for (const [data, wet] of [[walls, false], [shore, true]] as const)
+    for (const [data, what] of [[walls, 'building'], [shore, 'water']] as const)
       for (let i = 0; i < data.length; i += 4) {
         const [ax, az, bx, bz] = data.subarray(i, i + 4)
-        const segment = { owner, wet, ax, az, bx, bz }
-        for (let cx = Math.floor(Math.min(ax, bx) / CELL); cx <= Math.floor(Math.max(ax, bx) / CELL); cx++)
-          for (let cz = Math.floor(Math.min(az, bz) / CELL); cz <= Math.floor(Math.max(az, bz) / CELL); cz++) {
-            const k = key(cx, cz)
-            touched.add(k)
-            const cell = this.cells.get(k)
-            if (cell) cell.push(segment)
-            else this.cells.set(k, [segment])
-          }
+        this.insert({ owner, what, r: 0, ax, az, bx, bz })
       }
-    this.cellsOf.set(owner, touched)
+  }
+
+  /** Trunks, lamp posts and bollards: x, z, radius repeated. */
+  addPosts(owner: string, posts: number[]) {
+    for (let i = 0; i < posts.length; i += 3) this.insert({ owner, what: 'post', r: posts[i + 2], ax: posts[i], az: posts[i + 1], bx: posts[i], bz: posts[i + 1] })
+  }
+
+  private insert(segment: Segment) {
+    const { owner, ax, az, bx, bz, r } = segment
+    let touched = this.cellsOf.get(owner)
+    if (!touched) this.cellsOf.set(owner, (touched = new Set()))
+    for (let cx = Math.floor((Math.min(ax, bx) - r) / CELL); cx <= Math.floor((Math.max(ax, bx) + r) / CELL); cx++)
+      for (let cz = Math.floor((Math.min(az, bz) - r) / CELL); cz <= Math.floor((Math.max(az, bz) + r) / CELL); cz++) {
+        const k = key(cx, cz)
+        touched.add(k)
+        const cell = this.cells.get(k)
+        if (cell) cell.push(segment)
+        else this.cells.set(k, [segment])
+      }
   }
 
   remove(owner: string) {
@@ -37,17 +50,20 @@ export class Collision {
     this.cellsOf.delete(owner)
   }
 
-  /** Deepest overlap of a circle with any wall or shoreline, with the direction that resolves it. */
+  /** Deepest overlap of a circle with any obstacle, with the direction that resolves it. */
   circle(x: number, z: number, radius: number): Hit | null {
     let best: Hit | null = null
     for (const s of this.near(x - radius, z - radius, x + radius, z + radius)) {
       const dx = s.bx - s.ax, dz = s.bz - s.az
       const t = Math.min(1, Math.max(0, ((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1)))
       const px = x - (s.ax + dx * t), pz = z - (s.az + dz * t)
-      const distance = Math.hypot(px, pz)
-      if (distance >= radius || distance === 0) continue
-      if (!best || radius - distance > best.depth)
-        best = { nx: px / distance, nz: pz / distance, depth: radius - distance, wet: s.wet }
+      const distance = Math.hypot(px, pz), depth = radius + s.r - distance
+      if (depth <= 0 || distance === 0) continue
+      if (!best || depth > best.depth) best = { nx: px / distance, nz: pz / distance, depth, what: s.what }
+    }
+    for (let i = 0; i < this.movers.length; i += 3) {
+      const px = x - this.movers[i], pz = z - this.movers[i + 1], distance = Math.hypot(px, pz), depth = radius + this.movers[i + 2] - distance
+      if (depth > 0 && distance > 0 && (!best || depth > best.depth)) best = { nx: px / distance, nz: pz / distance, depth, what: 'traffic' }
     }
     return best
   }
@@ -57,7 +73,7 @@ export class Collision {
     let t = 1
     const rx = bx - ax, rz = bz - az
     for (const s of this.near(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz))) {
-      if (s.wet) continue
+      if (s.what !== 'building') continue
       const sx = s.bx - s.ax, sz = s.bz - s.az, cross = rx * sz - rz * sx
       if (Math.abs(cross) < 1e-9) continue
       const u = ((s.ax - ax) * sz - (s.az - az) * sx) / cross

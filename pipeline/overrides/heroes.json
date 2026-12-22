@@ -1,0 +1,12 @@
+{
+  "lotus_tower": {
+    "note": "Modelled in web/src/world/heroes.ts. OSM only has stacked cylinders that stop at 295 m.",
+    "at": "w728831229",
+    "replaces": ["w728831229", "w1037347938", "w1037347939", "w1037347940", "w728831226", "w1040138492", "w1040139838", "w1040139839", "w1040139840"]
+  },
+  "seema_malaka": {
+    "note": "Three pavilions on platforms over Beira Lake, modelled in web/src/world/heroes.ts.",
+    "at": "w1348845602",
+    "replaces": ["w1348845597", "w1348845598", "w1348845600", "w1348845602", "w1465813469"]
+  }
+}

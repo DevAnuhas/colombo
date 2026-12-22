@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ./pipeline/fetch.sh
-for step in 01_extract 02_merge_buildings 03_heights 05_roads_water; do
+for step in 01_extract 02_merge_buildings 03_heights 05_roads_water 06_street_life; do
   uv run --project pipeline python "pipeline/$step.py"
 done
 node pipeline/08_tile.mjs

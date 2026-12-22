@@ -23,16 +23,21 @@ WASD or arrows drive, Space brakes, R restarts. `pnpm build` writes a deployable
 | --- | --- |
 | `pnpm tiles` | Full data pipeline. Delete `data/` first to pull fresh sources |
 | `pnpm check` | Type check |
-| `pnpm verify [url]` | Headless drive against a running server: streaming, collision, console errors, screenshots in `tester/out/` |
+| `pnpm verify [url]` | Headless drive against a running server: streaming, traffic, collision, frame rate, console errors, four screenshots in `tester/out/`. For real numbers point it at `pnpm build && pnpm preview`, not the dev server |
 
 ## How it fits together
 
-- `pipeline/` runs in order: `fetch.sh`, `01_extract`, `02_merge_buildings`, `03_heights`, `05_roads_water`, `08_tile`. Gaps in the numbers are later phases.
+- `pipeline/` runs in order: `fetch.sh`, `01_extract`, `02_merge_buildings`, `03_heights`, `05_roads_water`, `06_street_life`, `08_tile`. Gaps in the numbers are later phases.
 - Coordinates are metres from 6.9270, 79.8450: x east, y up, z south.
 - Only about 2% of buildings have a mapped height. The rest are stable guesses by neighbourhood; correct one by adding a row to `pipeline/overrides/heights.csv`.
+- Facade style, wall colour and roof are guessed by neighbourhood and building type; `pipeline/overrides/facades.csv` corrects single buildings. The Lotus Tower and Seema Malaka are modelled by hand in `web/src/world/heroes.ts` and placed by `heroes.json`.
+- Tiles carry footprints, heights and facade traits, not meshes. `web/src/kit/` extrudes them in a worker, with ledges, signs, awnings and rooftop plant for buildings close to the camera.
+- Every texture is drawn in code at start-up (`web/src/world/textures.worker.ts`); there are no image assets. Windows and shop interiors are ray-cast in the facade shader.
+- `web/src/street/` holds trees, lamps, bus halts and the traffic, which drives on the left along the mapped roads.
+- Light, haze and sky share one sun, in `web/src/world/atmosphere.ts`.
 - Buildings of 45 m or more live in `base.bin`, which is always loaded, so the skyline never pops. Each building is drawn from exactly one file.
 - The tile layout is documented at the top of `pipeline/08_tile.mjs`.
-- `?test=1` exposes `window.sim` (position, speed, teleport, loaded tiles, camera).
+- `?test=1` exposes `window.sim` (position, speed, teleport, loaded tiles, traffic, `look` for a free camera).
 
 ## Data
 

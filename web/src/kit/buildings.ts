@@ -86,7 +86,7 @@ export function shell(m: MeshBuilder, s: Solid) {
   for (const { f, flag } of sides(s)) {
     if (f.length < 0.05) continue
     const y0 = s.base, y1 = s.top + rim, P = MeshBuilder.at
-    m.paint(s.wall, flag & EDGE.party ? SKIN.blank : s.style + (flag & EDGE.street ? STREET : 0), ground, floor)
+    m.paint(s.wall, flag & EDGE.party || s.style === STYLE.stall ? SKIN.blank : s.style + (flag & EDGE.street ? STREET : 0), ground, floor)
     m.quad([P(f, 0, y0, 0), P(f, f.length, y0, 0), P(f, f.length, y1, 0), P(f, 0, y1, 0)], [f.nx, 0, f.nz],
       [[0, f.length], [f.length, f.length], [f.length, f.length], [0, f.length]])
   }
@@ -218,6 +218,8 @@ export function relief(m: MeshBuilder, s: Solid) {
   m.seed = s.seed
   m.top = s.top
 
+  // A stall serves over its longest free side for certain, and over others now and then.
+  const lead = s.style === STYLE.stall ? Math.max(...[...sides(s)].map(({ f, flag }) => ((flag >> 2) * 0.25 > 3 ? f.length : 0))) : 0
   for (const { f, flag } of sides(s)) {
     if (flag & EDGE.party || f.length < 2.2) continue
     const L = f.length, street = (flag & EDGE.street) !== 0, clear = (flag >> 2) * 0.25
@@ -292,6 +294,8 @@ export function relief(m: MeshBuilder, s: Solid) {
         }
       }
       if (street) frontage(m, s, f, G, clear, roll, pick)
+    } else if (s.style === STYLE.stall) {
+      stall(m, s, f, clear, roll, pick, L > lead - 0.3)
     } else if (s.style === STYLE.shed && street) {
       m.paint([92, 98, 104], SKIN.metal).box(f, L * 0.36, L * 0.64, 4.2, 4.32, 0, 1.2, 'k')
     }
@@ -321,23 +325,19 @@ function frontage(m: MeshBuilder, s: Solid, f: Frame, G: number, clear: number, 
   }
   for (let i = 0; i < shops; i++) {
     const u0 = i * w + 0.12, u1 = (i + 1) * w - 0.12, lift = verandah ? G + 0.1 : G - 0.98
-    const id = Math.floor(roll() * SIGNS)
+    const id = Math.floor(roll() * SIGNS.shop)
     if (roll() < (busy ? 0.93 : 0.5)) {
       const P = MeshBuilder.at, y0 = lift, y1 = lift + 0.82, d = 0.2
       m.paint([255, 255, 255], SKIN.sign, id).quad([P(f, u0, y0, d), P(f, u1, y0, d), P(f, u1, y1, d), P(f, u0, y1, d)], [f.nx, 0, f.nz], [[10, 0], [0, 0], [0, 10], [10, 10]]) // seen from outside, a wall runs right to left
       m.paint([70, 70, 72], SKIN.metal).box(f, u0, u1, y0, y1, 0, d - 0.01, 'kf')
     }
     if (!verandah && roll() < (busy ? 0.62 : 0.35) && clear > 1) {
-      const P = MeshBuilder.at, d = Math.min(clear - 0.3, 1.1 + roll() * 0.6), y0 = lift - 0.04, y1 = y0 - 0.55
-      const l = Math.hypot(d, 0.55), n: Vec3 = [(f.nx * 0.55) / l, d / l, (f.nz * 0.55) / l], uv: [number, number][] = [[1, 0], [1 + u1 - u0, 0], [1 + u1 - u0, l], [1, l]]
+      const d = Math.min(clear - 0.3, 1.1 + roll() * 0.6)
       m.paint(pick(AWNINGS), SKIN.awning, roll() < 0.55 ? 1 : 0)
-      m.quad([P(f, u0, y1, d), P(f, u1, y1, d), P(f, u1, y0, 0.04), P(f, u0, y0, 0.04)], n, uv)
-      m.quad([P(f, u0, y1 - 0.03, d), P(f, u1, y1 - 0.03, d), P(f, u1, y0 - 0.03, 0.04), P(f, u0, y0 - 0.03, 0.04)], [-n[0], -n[1], -n[2]], uv)
-      m.quad([P(f, u0, y1 - 0.24, d), P(f, u1, y1 - 0.24, d), P(f, u1, y1, d), P(f, u0, y1, d)], [f.nx, 0, f.nz], uv)
-      m.quad([P(f, u0, y1 - 0.24, d - 0.02), P(f, u1, y1 - 0.24, d - 0.02), P(f, u1, y1, d - 0.02), P(f, u0, y1, d - 0.02)], [-f.nx, 0, -f.nz], uv)
+      awning(m, f, u0, u1, lift - 0.04, d)
     }
     if (busy && s.top > G + 3 && clear > 1.6 && roll() < 0.3) { // blade sign over the pavement
-      const u = u1 - 0.1, y0 = G + 0.5, h = 1.6 + roll() * 0.9, P = MeshBuilder.at, blade = Math.floor(roll() * SIGNS)
+      const u = u1 - 0.1, y0 = G + 0.5, h = 1.6 + roll() * 0.9, P = MeshBuilder.at, blade = Math.floor(roll() * SIGNS.shop)
       for (const side of [-1, 1] as const) {
         const e = u + side * 0.06
         m.paint([255, 255, 255], SKIN.sign, blade, 1)
@@ -347,6 +347,50 @@ function frontage(m: MeshBuilder, s: Solid, f: Frame, G: number, clear: number, 
       m.paint([60, 60, 62], SKIN.metal).box(f, u - 0.06, u + 0.06, y0, y0 + h, 0.25, 0.95, 's')
       m.box(f, u - 0.03, u + 0.03, y0 + h * 0.8, y0 + h * 0.8 + 0.06, 0, 0.25, 'kf')
     }
+  }
+}
+
+/** Sloping canvas with a valance along the front, in whatever paint is set. */
+function awning(m: MeshBuilder, f: Frame, u0: number, u1: number, y0: number, d: number, fall = 0.55) {
+  const P = MeshBuilder.at, y1 = y0 - fall, l = Math.hypot(d, fall), w = u1 - u0
+  const n: Vec3 = [(f.nx * fall) / l, d / l, (f.nz * fall) / l], uv: [number, number][] = [[1, 0], [1 + w, 0], [1 + w, l], [1, l]]
+  m.quad([P(f, u0, y1, d), P(f, u1, y1, d), P(f, u1, y0, 0.04), P(f, u0, y0, 0.04)], n, uv)
+  m.quad([P(f, u0, y1 - 0.03, d), P(f, u1, y1 - 0.03, d), P(f, u1, y0 - 0.03, 0.04), P(f, u0, y0 - 0.03, 0.04)], [-n[0], -n[1], -n[2]], uv)
+  m.quad([P(f, u0, y1 - 0.24, d), P(f, u1, y1 - 0.24, d), P(f, u1, y1, d), P(f, u0, y1, d)], [f.nx, 0, f.nz], uv)
+  m.quad([P(f, u0, y1 - 0.24, d - 0.02), P(f, u1, y1 - 0.24, d - 0.02), P(f, u1, y1, d - 0.02), P(f, u0, y1, d - 0.02)], [-f.nx, 0, -f.nz], uv)
+}
+
+const BANDS: Rgb[] = [[242, 236, 220], [214, 58, 46], [28, 92, 140], [240, 178, 44], [34, 124, 84]]
+const FOOD: Rgb[] = [[226, 132, 36], [240, 196, 60], [196, 60, 36], [120, 168, 60], [238, 226, 200], [150, 84, 40]]
+
+/** Food stall: a painted hut that opens up over a counter, under an awning, with its name along the eaves. */
+function stall(m: MeshBuilder, s: Solid, f: Frame, clear: number, roll: () => number, pick: <T>(l: T[]) => T, lead: boolean) {
+  const L = f.length, P = MeshBuilder.at, out: Vec3 = [f.nx, 0, f.nz], open = clear > 1.4 && L > 3 && (lead || roll() < 0.35)
+  m.paint(pick(BANDS), SKIN.blank).quad([P(f, 0, 0, 0.03), P(f, L, 0, 0.03), P(f, L, 0.86, 0.03), P(f, 0, 0.86, 0.03)], out, [[0, L], [L, L], [L, L], [0, L]])
+  if (!open) {
+    if (L > 3 && roll() < 0.6) { const u = L * (0.25 + roll() * 0.3); m.paint([255, 255, 255], SKIN.sign, SIGNS.shop + Math.floor(roll() * SIGNS.stall)).quad([P(f, u, 1.25, 0.04), P(f, u + 1.8, 1.25, 0.04), P(f, u + 1.8, 1.7, 0.04), P(f, u, 1.7, 0.04)], out, [[10, 0], [0, 0], [0, 10], [10, 10]]) }
+    return
+  }
+  const hatches = Math.max(1, Math.round(L / 4.6)), w = L / hatches, eaves = s.top - 0.42, canvas = roll() < 0.72, d = Math.min(clear - 0.4, canvas ? 1.35 + roll() * 0.5 : 2.1), colour = pick(AWNINGS), striped = roll() < 0.6 ? 1 : 0
+  for (let i = 0; i < hatches; i++) {
+    const u0 = i * w + 0.35, u1 = (i + 1) * w - 0.35
+    m.paint([60, 48, 40], SKIN.dark).quad([P(f, u0, 1, 0.03), P(f, u1, 1, 0.03), P(f, u1, 2.3, 0.03), P(f, u0, 2.3, 0.03)], out)
+    m.paint([176, 142, 98], SKIN.concrete).box(f, u0 - 0.1, u1 + 0.1, 0.92, 1, 0, 0.5, 'k')
+    // Trays, jars and a gas ring on the counter, bunches of king coconuts hanging above it.
+    for (let u = u0 + 0.15; u < u1 - 0.3; u += 0.42 + roll() * 0.35) m.paint(pick(FOOD), SKIN.blank).box(f, u, u + 0.2 + roll() * 0.14, 1, 1.1 + roll() * 0.26, 0.12, 0.4, 'kb')
+    if (roll() < 0.55) for (let u = u0 + 0.3; u < u1 - 0.2; u += 0.5) m.paint([222, 140, 30], SKIN.blank).box(f, u, u + 0.24, 1.86, 2.14, 0.08, 0.3, 'k')
+    for (const u of [u0 - 0.08, u1]) m.paint([232, 230, 222], SKIN.blank).box(f, u, u + 0.08, 1, 2.36, 0, 0.07, 'k')
+    const id = SIGNS.shop + Math.floor(roll() * SIGNS.stall), b0 = Math.max(u0, (u0 + u1) / 2 - 1.2), b1 = Math.min(u1, (u0 + u1) / 2 + 1.2)
+    m.paint([255, 255, 255], SKIN.sign, id).quad([P(f, b0, eaves - 0.54, 0.16), P(f, b1, eaves - 0.54, 0.16), P(f, b1, eaves + 0.06, 0.16), P(f, b0, eaves + 0.06, 0.16)], out, [[10, 0], [0, 0], [0, 10], [10, 10]])
+    m.paint([70, 70, 72], SKIN.metal).box(f, b0, b1, eaves - 0.54, eaves + 0.06, 0, 0.15, 'kf')
+  }
+  if (canvas) { m.paint(colour, SKIN.awning, striped); awning(m, f, 0.12, L - 0.12, eaves - 0.56, d, 0.42) }
+  else { // corrugated lean-to on poles
+    const y0 = eaves - 0.56, y1 = y0 - 0.36, l = Math.hypot(d, 0.36), n: Vec3 = [(f.nx * 0.36) / l, d / l, (f.nz * 0.36) / l]
+    m.paint(mix(s.roof, [170, 176, 178], 0.5), SKIN.sheet).quad([P(f, 0, y1, d), P(f, L, y1, d), P(f, L, y0, 0), P(f, 0, y0, 0)], n, [[1, 0], [L + 1, 0], [L + 1, l], [1, l]])
+    m.quad([P(f, 0, y1 - 0.03, d), P(f, L, y1 - 0.03, d), P(f, L, y0 - 0.03, 0), P(f, 0, y0 - 0.03, 0)], [-n[0], -n[1], -n[2]], [[1, 0], [L + 1, 0], [L + 1, l], [1, l]])
+    m.paint([210, 206, 196], SKIN.steel)
+    for (let i = 0; i <= hatches; i++) { const u = Math.min(L - 0.1, Math.max(0.1, i * w)); m.box(f, u - 0.035, u + 0.035, 0, y1, d - 0.12, d - 0.05, 'tb') }
   }
 }
 

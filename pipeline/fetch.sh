@@ -14,6 +14,10 @@ fi
 osmium extract -s smart -b "$BBOX" data/lk.osm.pbf -o data/core.osm.pbf --overwrite
 osmium export data/core.osm.pbf -f geojsonseq -x print_record_separator=false \
   --add-unique-id=type_id -o data/core.geojsonseq --overwrite
+# The wider city, for what lies beyond the tile grid.
+osmium extract -s smart -b 79.805,6.882,79.898,6.975 data/lk.osm.pbf -o data/around.osm.pbf --overwrite
+osmium export data/around.osm.pbf -f geojsonseq -x print_record_separator=false \
+  --add-unique-id=type_id -o data/around.geojsonseq --overwrite
 
 for type in building building_part segment water land_use; do
   out="data/overture_$type.parquet"

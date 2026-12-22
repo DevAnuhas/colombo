@@ -10,8 +10,10 @@ export interface SceneData {
   bollards: number[]
   /** x, z, row from the wall outwards, random byte */
   rocks: number[]
-  /** from node, to node, one-way, rank 0..2, width, then x, z pairs */
+  /** from node, to node, one-way (2 on a roundabout), rank 0..2, width, then x, z pairs */
   roads: number[][]
+  /** Outlines for the minimap: rings as x, z pairs in whole metres, holes included. */
+  map: Record<'sea' | 'lake' | 'green', number[][]>
 }
 export const TURN = (Math.PI * 2) / 256
 

@@ -3,6 +3,7 @@ import {
   DataTexture, Frustum, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, NoColorSpace, PerspectiveCamera, Plane, RepeatWrapping, RGBAFormat,
   ShaderMaterial, Vector3, Vector4, WebGLRenderTarget, type IUniform, type Mesh, type Scene, type WebGLRenderer,
 } from 'three'
+import { QUALITY } from '../quality'
 import { HAZE_GLSL, NOISE, NOISE_MAP } from './atmosphere'
 
 export const WATER_Y = -1
@@ -42,7 +43,7 @@ function ripples() {
 }
 
 export function createWater(tFields: IUniform, uFields: IUniform) {
-  const target = new WebGLRenderTarget(1024, 576, { type: HalfFloatType, generateMipmaps: false })
+  const target = new WebGLRenderTarget(QUALITY.mirror[0], QUALITY.mirror[1], { type: HalfFloatType, generateMipmaps: false })
   const eye = new PerspectiveCamera(), project = new Matrix4(), forward = new Vector3(), up = new Vector3(), plane = new Plane(), clip = new Vector4(), q = new Vector4()
   eye.layers.set(MIRRORED)
   const material = new ShaderMaterial({

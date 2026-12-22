@@ -1,16 +1,18 @@
 import { BufferAttribute, BufferGeometry, Group, Mesh, Sphere, Vector2, Vector3, type Material, type Scene, type WebGLRenderer } from 'three'
+import { QUALITY } from '../quality'
 import type { Collision } from '../ride/Collision'
 import type { Fields } from '../world/surfaces'
 import { MIRRORED } from '../world/water'
 import type { DecodedMesh, DecodedTile, DecodeReply, DecodeRequest, Manifest, MeshKind, TileRef } from './format'
 
-const LOAD_RADIUS = 900 // metres from the player to the nearest edge of a tile
-const MAX_TILES = 80 // a full radius is about 60 tiles; the rest is the LRU tail
+const LOAD_RADIUS = QUALITY.tiles // metres from the player to the nearest edge of a tile
+const MAX_TILES = QUALITY.maxTiles // a full radius is about three quarters of this; the rest is the LRU tail
 const MAX_IN_FLIGHT = 6
 const ATTACH_PER_FRAME = 2 // GPU uploads happen on attach, so spread them out
 const RETRY_MS = 4000
-const RELIEF_IN = 210 // ledges, awnings, kerbs and railings are built inside this distance...
-const RELIEF_OUT = 300 // ...and dropped beyond this one
+const FIRST = 12 // tiles around the player that load before the backdrop does
+const RELIEF_IN = QUALITY.relief // ledges, awnings, kerbs and railings are built inside this distance...
+const RELIEF_OUT = RELIEF_IN + 90 // ...and dropped beyond this one
 
 export class TileStreamer {
   /** Insertion order is recency: the first entry is the least recently needed tile. */
@@ -23,6 +25,8 @@ export class TileStreamer {
   private readonly relief = new Set<string>()
   private readonly carved: { id: string; mesh: DecodedMesh }[] = []
   private wanted = new Set<string>()
+  /** What stays loaded wherever the player goes: the skyline, the coast and the city beyond the grid. */
+  private readonly resident: { id: string; file: string }[]
   /** Water surfaces currently in the scene, for the mirror. */
   readonly water: Mesh[] = []
 
@@ -42,17 +46,14 @@ export class TileStreamer {
       console.error(`tile ${data.id} failed: ${data.error}`)
       this.retryAt.set(data.id, performance.now() + RETRY_MS)
     }
-    this.request('base', manifest.base.file)
+    this.resident = [manifest.base, ...manifest.ring].map(({ file }) => ({ id: file.replace('.bin', ''), file }))
   }
 
-  get loadedCount() { return this.loaded.size - (this.loaded.has('base') ? 1 : 0) }
-  get pendingCount() { return [...this.wanted].filter((id) => !this.loaded.has(id)).length }
+  get loadedCount() { return this.loaded.size - this.resident.filter(({ id }) => this.loaded.has(id)).length }
+  get pendingCount() { return [...this.wanted, ...this.resident.map(({ id }) => id)].filter((id) => !this.loaded.has(id)).length }
 
-  /** True once the ground and walls under this point exist, so it is safe to drive there. */
-  covers(x: number, z: number) {
-    const { x0, z0 } = this.manifest.grid, size = this.manifest.tileSize
-    return this.loaded.has(`t_${Math.floor((x - x0) / size)}_${Math.floor((z - z0) / size)}`)
-  }
+  /** True once the ground and walls exist here and up to `around` metres away, so it is safe to drive. */
+  covers(x: number, z: number, around = 0) { return this.manifest.tiles.every((tile) => this.loaded.has(tile.id) || this.distance(tile, x, z) > around) }
 
   update(x: number, z: number) {
     const near = this.manifest.tiles
@@ -68,9 +69,9 @@ export class TileStreamer {
     }
     for (const { id, tile } of this.arrived.splice(0, ATTACH_PER_FRAME)) this.attach(id, tile)
     for (const { tile } of near.toReversed()) this.touch(tile.id)
-    for (const { tile } of near) {
+    for (const { id, file } of [...near.slice(0, FIRST).map(asFile), ...this.resident, ...near.slice(FIRST).map(asFile)]) {
       if (this.inFlight.size >= MAX_IN_FLIGHT) break
-      if (!this.loaded.has(tile.id) && !this.arrived.some((a) => a.id === tile.id)) this.request(tile.id, `${tile.id}.bin`)
+      if (!this.loaded.has(id) && !this.arrived.some((a) => a.id === id)) this.request(id, file)
     }
     for (const { tile: { id }, distance } of near) {
       if (distance < RELIEF_IN && this.loaded.has(id) && !this.relief.has(id)) {
@@ -79,8 +80,8 @@ export class TileStreamer {
       } else if (distance > RELIEF_OUT && this.relief.delete(id)) this.drop(id, 'relief')
     }
     for (const id of this.loaded.keys()) {
-      if (this.loaded.size <= MAX_TILES + 1) break
-      if (id !== 'base' && !this.wanted.has(id)) this.evict(id)
+      if (this.loaded.size <= MAX_TILES + this.resident.length) break
+      if (id.startsWith('t_') && !this.wanted.has(id)) this.evict(id)
     }
   }
 
@@ -134,7 +135,7 @@ export class TileStreamer {
     mesh.scale.setScalar(data.scale)
     mesh.castShadow = kind === 'buildings' || kind === 'relief'
     mesh.receiveShadow = kind !== 'water'
-    if (kind === 'buildings') mesh.layers.enable(MIRRORED)
+    if (kind === 'buildings' && !id.startsWith('ring')) mesh.layers.enable(MIRRORED)
     mesh.updateMatrix()
     mesh.matrixWorld.makeTranslation(origin.x, 0, origin.z).multiply(mesh.matrix)
     mesh.matrixAutoUpdate = mesh.matrixWorldAutoUpdate = false
@@ -163,6 +164,8 @@ export class TileStreamer {
   }
 }
 
+const asFile = ({ tile: { id } }: { tile: TileRef }) => ({ id, file: `${id}.bin` })
+
 function geometryOf(data: DecodedMesh) {
   const geometry = new BufferGeometry()
   const pos = new BufferAttribute(data.pos, 4)
@@ -177,6 +180,8 @@ function geometryOf(data: DecodedMesh) {
     geometry.setAttribute('along', new BufferAttribute(data.uv, 4))
   }
   geometry.setIndex(new BufferAttribute(data.idx, 1))
+  // The graphics card has its own copy after the first draw. Phones cannot spare the memory for a second one.
+  for (const attribute of [...Object.values(geometry.attributes), geometry.index!] as BufferAttribute[]) attribute.onUpload(function (this: BufferAttribute) { this.array = this.array.slice(0, 0) })
   const [x, y, z, radius] = data.sphere
   geometry.boundingSphere = new Sphere(new Vector3(x, y, z), radius)
   return geometry

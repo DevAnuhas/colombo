@@ -16,6 +16,8 @@ void surface() {
   vec2 p = vWorld.xz;
   vec4 f = fieldsAt(p);
   float wall = f.r * 6.4, road = f.g * 12.75 - 4.0, sea = f.b * 25.5 - 8.0, ruled = f.a;
+  float out_ = outside(p);
+  if (out_ > 0.0) road = 1.65; // no distance fields out there: an even carriageway
   float px = max(fwidth(p.x), fwidth(p.y)), broad = fbm(p * 0.023), mid = fbm(p * 0.17 + 9.0);
   Tex t;
   float bump = 0.8;
@@ -31,7 +33,7 @@ void surface() {
     gAlbedo *= 1.0 - patch_ * 0.26;
     gAlbedo *= 1.0 - 0.4 * (r > 0.72 ? 1.0 - smoothstep(0.03, 0.07 + px, abs(min(e.x, e.y))) : 0.0);
     // Tyres polish two tracks in every lane and drip oil between them.
-    float lane = mod(max(road, 0.0), 3.3), used = smoothstep(0.5, 1.4, road) * (0.45 + 0.8 * mid);
+    float lane = mod(max(road, 0.0), 3.3), used = step(out_, 0.0) * smoothstep(0.5, 1.4, road) * (0.45 + 0.8 * mid);
     float tracks = exp(-pow((lane - 0.95) / 0.34, 2.0)) + exp(-pow((lane - 2.35) / 0.34, 2.0)), oil = exp(-pow((lane - 1.65) / 0.3, 2.0));
     gAlbedo *= 1.0 + 0.17 * tracks * used - 0.3 * oil * used;
     gRough -= 0.2 * tracks * used + 0.12 * oil * used;
@@ -78,6 +80,20 @@ void surface() {
     float wild = smoothstep(0.44, 0.62, broad + 0.22 * (mid - 0.5) + 0.16 * smoothstep(1.5, 6.0, wall) - 0.35 * yard);
     gAlbedo = mix(gAlbedo, turf.c * mix(vec3(0.9, 1.0, 0.62), vec3(1.4, 1.2, 0.8), mid) * 1.05, wild * 0.9);
     gRough = mix(gRough, turf.r, wild); t.n = mix(t.n, turf.n, wild);
+    // Past the last modelled houses the city goes on as a patchwork of roofs and tree crowns, as seen from the air.
+    float town = smoothstep(30.0, 500.0, out_);
+    if (town > 0.0) {
+      vec2 plot = floor(p / 15.0), in_ = fract(p / 15.0) - 0.5;
+      float r = hash12(plot + 0.5), s = hash12(plot + 17.0), far = smoothstep(4.0, 22.0, px);
+      float crowns = smoothstep(0.40, 0.58, fbm(p * 0.006 + 5.0) * 0.75 + noise(p * 0.09) * 0.32);
+      vec3 roof = r < 0.3 ? vec3(0.30, 0.135, 0.085) : r < 0.62 ? vec3(0.36, 0.35, 0.33) : r < 0.82 ? vec3(0.23, 0.27, 0.29) : vec3(0.46, 0.43, 0.37);
+      float house = step(max(abs(in_.x) / (0.24 + 0.16 * s), abs(in_.y) / (0.40 - 0.14 * s)), 1.0);
+      vec3 yard_ = mix(vec3(0.19, 0.165, 0.12), vec3(0.075, 0.105, 0.04), noise(p * 0.21));
+      vec3 mosaic = mix(mix(yard_, roof * (0.8 + 0.4 * s), house), vec3(0.23, 0.20, 0.155), far);
+      mosaic = mix(mosaic, vec3(0.05, 0.078, 0.028) * (0.7 + 0.7 * noise(p * 0.24)), crowns * 0.9);
+      gAlbedo = mix(gAlbedo, mosaic, town * mix(0.55, 1.0, smoothstep(900.0, 1500.0, out_)));
+      gRough = mix(gRough, 0.95, town);
+    }
   }
   gNormal = normalize(vec3(t.n.x * bump, 1.0, t.n.y * bump));
   // Contact shade where buildings meet the ground, plus dirt that the broom never reaches.

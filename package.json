@@ -9,6 +9,7 @@
     "build": "tsc -p web && vite build web",
     "preview": "vite preview web",
     "check": "tsc -p web",
+    "soak": "node tester/soak.mjs",
     "verify": "node tester/verify.mjs"
   },
   "dependencies": {

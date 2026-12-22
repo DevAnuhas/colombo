@@ -157,7 +157,7 @@ shapely.prepare(ruled)
 axis_x, axis_z = (np.arange(GRID_N * (SAMPLES - 1) + 1) * STEP + o for o in (GRID_X0, GRID_Z0))
 gx, gz = np.meshgrid(axis_x, axis_z)  # rows run south
 pts = shapely.points(gx.ravel(), gz.ravel())
-inside = lambda g: shapely.contains_xy(g, gx.ravel(), gz.ravel())
+inside = lambda g: shapely.intersects_xy(g, gx.ravel(), gz.ravel())  # counting the edge, so the rim of the grid belongs to it
 wall_gap = np.where(inside(footprints), 0, distance_to(footprints.boundary, pts, 6.4))
 road_depth = distance_to(surface["road"].boundary, pts, 8.7) * np.where(inside(surface["road"]), 1, -1)
 surf = np.minimum(distance_to(beach, pts, 25) - 8, distance_to(shore.difference(beach.buffer(0.05)), pts, 25)) if not beach.is_empty else distance_to(shore, pts, 25)
@@ -184,13 +184,11 @@ for tx in range(GRID_N):
                       if x <= (m[0] + m[2]) / 2 < x + TILE and z <= (m[1] + m[3]) / 2 < z + TILE],
         })
 
-# Coarse backdrop, always resident: "around" continues the tiles beyond the grid edge at the same height,
-# "under" lies a few metres below them and only shows where a tile is not loaded.
-far = {}
-for name, area in (("around", layers["far"].difference(EXTENT)), ("under", EXTENT)):
-    sea = layers["ocean"].simplify(3).intersection(area)
-    lake = layers["lakes"].simplify(3).intersection(area).difference(sea)
-    far[name] = {"sea": rings(sea), "lake": rings(lake), "land": rings(area.difference(sea).difference(lake))}
+# Coarse backdrop, always resident, a few metres below the tiles: it only shows where one is not loaded.
+floor = EXTENT.buffer(12, join_style="mitre")  # past the edge, so nobody looks through the step between the two
+under_sea = layers["ocean"].simplify(3).intersection(floor)
+under_lake = layers["lakes"].simplify(3).intersection(floor).difference(under_sea)
+under = {"sea": rings(under_sea), "lake": rings(under_lake), "land": rings(floor.difference(under_sea).difference(under_lake))}
 
 # Spawn on the northbound carriageway beside Galle Face Green (Sri Lanka drives on the left).
 north = next(r["geom"] for r in layers["roads"] if r["tags"].get("name") == "Galle Face Centre Road"
@@ -198,7 +196,7 @@ north = next(r["geom"] for r in layers["roads"] if r["tags"].get("name") == "Gal
 a, b = north.interpolate(240), north.interpolate(250)
 spawn = {"x": round(a.x, 2), "z": round(a.y, 2), "heading": round(math.atan2(b.x - a.x, -(b.y - a.y)), 4)}
 
-(WORK / "ground.json").write_text(json.dumps({"tiles": tiles, "samples": SAMPLES, "far": far, "spawn": spawn}))
+(WORK / "ground.json").write_text(json.dumps({"tiles": tiles, "samples": SAMPLES, "under": under, "spawn": spawn}))
 (WORK / "fields.bin").write_bytes(b"".join(raster))
 save("ground", {"surface": surface, "shore": SHORE, "footprints": footprints})
 

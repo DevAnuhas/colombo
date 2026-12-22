@@ -12,6 +12,8 @@ export interface Manifest {
   heroes: Record<'lotus_tower' | 'seema_malaka', [x: number, z: number]>
   base: { file: string; bytes: number }
   scene: { file: string; bytes: number }
+  /** The coarse city beyond the grid, always resident. */
+  ring: { file: string; bytes: number }[]
   tiles: TileRef[]
 }
 

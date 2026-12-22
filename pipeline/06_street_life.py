@@ -1,6 +1,6 @@
 """Everything that stands or moves on the ground: trees, lamps, bus halts, bollards, rocks, the traffic graph.
 
-Writes data/work/scene.json. Positions are integers in decimetres, angles in 1/256 turns.
+Writes data/work/scene.json, which 07_outskirts.py adds to. Positions are integers in decimetres, angles in 1/256 turns.
 """
 
 import json
@@ -220,7 +220,8 @@ for _, line, tags, w in ways:
     if tags.get("oneway") == "-1":
         pts.reverse()
     cut = [0] + [i for i in range(1, len(pts) - 1) if use[pts[i]] > 1] + [len(pts) - 1]
-    oneway = tags.get("oneway") in ("yes", "-1") or tags.get("junction") == "roundabout"
+    ring = tags.get("junction") in ("roundabout", "circular")
+    oneway = 2 if ring else int(tags.get("oneway") in ("yes", "-1"))
     rank = 2 if tags["highway"].removesuffix("_link") in ("trunk", "primary") else 1 if tags["highway"].removesuffix("_link") in ("secondary", "tertiary") else 0
     for i, j in zip(cut, cut[1:]):
         piece = pts[i:j + 1]
@@ -228,7 +229,7 @@ for _, line, tags, w in ways:
         if length < 0.5 or not all(shapely.contains_xy(EXTENT, *p) for p in piece):
             continue
         a, b = (nodes.setdefault(p, len(nodes)) for p in (piece[0], piece[-1]))
-        edges.append((a, b, int(oneway), rank, w, piece))
+        edges.append((a, b, oneway, rank, w, piece))
 # Keep the largest mutually reachable network, so nothing can drive into a corner it cannot leave.
 out, back = defaultdict(set), defaultdict(set)
 for a, b, oneway, *_ in edges:
@@ -249,6 +250,21 @@ hub = max(nodes.values(), key=lambda n: len(out[n]))
 core = max((reach(h, out) & reach(h, back) for h in [hub, *list(nodes.values())[::97]]), key=len)
 edges = [e for e in edges if e[0] in core and e[1] in core]
 
+# --- Minimap: areas only, a few hundred points in all. The roads on it are the traffic graph. ---------------------
+
+
+def outline(geom, tolerance, smallest):
+    """Rings as flat lists of whole metres; holes follow the ring they cut and are left to the even-odd rule."""
+    return [[int(round(v)) for p in r.coords[:-1] for v in p] for a in polygons(geom.intersection(EXTENT).simplify(tolerance))
+            if a.area > smallest for r in (a.exterior, *a.interiors)]
+
+
+chart = {
+    "sea": outline(layers["ocean"], 5, 2000),
+    "lake": outline(layers["lakes"].difference(layers["ocean"]), 4, 1500),
+    "green": outline(union([p for c, p in green_areas if c in ("park", "garden", "recreation_ground", "pitch", "golf_course", "grass")]).buffer(3).buffer(-3), 6, 5000),
+}
+
 dm = lambda v: int(round(v * 10))
 flat = lambda rows: [int(v) for row in rows for v in row]
 scene = {
@@ -258,6 +274,7 @@ scene = {
     "bollards": flat((dm(x), dm(z)) for x, z in bollards),
     "rocks": flat((dm(x), dm(z), row, int(r * 255)) for x, z, row, r in rocks),
     "roads": [[a, b, oneway, rank, dm(w), *flat((dm(x), dm(z)) for x, z in piece)] for a, b, oneway, rank, w, piece in edges],
+    "map": chart,
 }
 (WORK / "scene.json").write_text(json.dumps(scene, separators=(",", ":")))
 names = {PALM: "palm", RAIN: "rain tree", BROAD: "broadleaf", BUSH: "shrub"}

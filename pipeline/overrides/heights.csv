@@ -1,0 +1,21 @@
+osm_id,name,height,note
+w1430312630,Galle Face Hotel,18,4 storeys; mapped as tourism=hotel without a building tag
+w361356333,Malay Sports Club Grounds,0,sports ground tagged building=yes; 0 keeps the record but draws nothing
+w232514810,Colombo Fort Railway Station,10,2 storey terminus
+r20279441,Jami Ul-Alfar (Red Mosque),18,main hall; minarets come with the hero model
+w374793744,Cargills building,20,4 tall colonial storeys
+w262528224,Grand Oriental Hotel,18,4 storeys
+w262531867,Walker Sons & Co,18,4 storeys
+w355229911,Peoples Park Shopping Complex,14,3 to 4 retail floors
+w224056305,Sri Lanka Exhibition and Convention Centre,14,single exhibition hall
+w320613588,Diesel locomotive shed,10,single storey shed
+r13887429,Town Hall,20,main block; dome is a building part
+w1164774105,Old Town Hall,12,2 storeys
+w1164774102,Edinburgh Hall,8,open market hall
+w529438066,Old Army Hospital,9,2 storeys
+w529425259,Temple Trees,10,2 storey residence
+w528048938,Regal Cinema,12,single auditorium
+w228985622,St Andrew's Presbyterian Church,14,nave
+w400191150,Tower Hall Theatre,12,auditorium
+w1348666028,The Mall at Port City,10,2 storeys
+w1348845599,Gallery Island pavilion,5,single storey pavilion on the lake islet

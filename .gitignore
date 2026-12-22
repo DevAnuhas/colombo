@@ -1,0 +1,10 @@
+# Downloads, reference clones and everything the pipeline or build regenerates
+data/
+refs/
+web/public/tiles/
+tester/out/
+dist/
+node_modules/
+.venv/
+__pycache__/
+.DS_Store

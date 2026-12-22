@@ -1,0 +1,13 @@
+{
+  "w728831229": {
+    "name": "Colombo Lotus Tower",
+    "note": "OSM parts stop at 295 m and stack plain cylinders. Same radii and heights, with the bud flared and the mast carried to the tagged 356 m.",
+    "replaces": ["w1037347938", "w1037347939", "w1037347940", "w728831226"],
+    "profile": [
+      { "color": "#8fa892", "points": [[-2.5, 17], [30, 11.5], [60, 9.4], [190, 7.6], [210, 8.2]] },
+      { "color": "#b0568a", "points": [[210, 8.2], [217, 12.5], [226, 17.5], [236, 21], [245, 22], [251, 19.5], [255, 14.5]] },
+      { "color": "#c3c8cc", "points": [[255, 13.3], [263, 12.6], [268, 8]] },
+      { "color": "#d4d6d8", "points": [[268, 2.4], [295, 2.1], [296, 1.3], [335, 0.9], [356, 0.2]] }
+    ]
+  }
+}

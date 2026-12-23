@@ -1,4 +1,4 @@
-import { GRAMMAR, SKIN, STREET, STYLE } from '../kit/styles'
+import { GRAMMAR, SIGNS, SKIN, STREET, STYLE } from '../kit/styles'
 
 const defines = [
   ...Object.entries(STYLE).map(([k, v]) => `#define S_${k.toUpperCase()} ${v}`),
@@ -230,7 +230,7 @@ void skin(int code) {
   if (code == K_SIGN) {
     float n = vTrait.x;
     vec2 s = clamp(at / 10.0, 0.004, 0.996);
-    gAlbedo = texture2D(tSigns, (vec2(mod(n, 4.0), 11.0 - floor(n / 4.0)) + s) / vec2(4.0, 12.0)).rgb * 0.92;
+    gAlbedo = texture2D(tSigns, (vec2(mod(n, 4.0), ${(SIGNS.down - 1).toFixed(1)} - floor(n / 4.0)) + s) / vec2(4.0, ${SIGNS.down.toFixed(1)})).rgb * 0.92;
     gRough = 0.42; gSpec = 0.5; gNormal = N; gGlow = gAlbedo * 0.05;
     return;
   }

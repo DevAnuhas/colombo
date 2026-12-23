@@ -87,7 +87,8 @@ function decode(id: string, raw: Uint8Array): DecodedTile {
     lines[name] = line!.n.map((n) => Float64Array.from(xy.subarray(from * 2, (from += n) * 2), (v) => v * LINE_UNIT))
   }
   const q = header.solids?.q ?? LINE_UNIT
-  if (id !== 'base') parts.set(id, { solids, lines, q })
+  const close = id.startsWith('t_') // a tile to drive in, not backdrop
+  if (close) parts.set(id, { solids, lines, q })
 
   const shells = new MeshBuilder(q)
   for (const s of solids) shell(shells, s)
@@ -102,7 +103,7 @@ function decode(id: string, raw: Uint8Array): DecodedTile {
       out.push(line[i] + ox, line[i + 1] + oz, line[j] + ox, line[j + 1] + oz)
     }
   }
-  if (id !== 'base') for (const s of solids) if (s.base < 2) for (const r of s.rings) segments(walls, r, true)
+  if (close) for (const s of solids) if (s.base < 2) for (const r of s.rings) segments(walls, r, true)
   for (const name of SHORES) for (const line of lines[name] ?? []) segments(shore, line, false)
 
   let fields: Uint8Array<ArrayBuffer> | undefined

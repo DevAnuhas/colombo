@@ -39,18 +39,22 @@ const NAMES: [string, string?][] = [
   ['LUCKY MOBILE', 'ලකී'], ['NATIONAL BOOKS', 'පොත්'], ['A.R. TRADERS', 'வர்த்தகர்'], ['GOLDEN BAKERY', 'බේකරි'], ['VISION OPTICIANS'], ['METRO TAILORS', 'தையல்'], ['PALM JUICE BAR', 'බීම'],
   ['LAKSHMI IMPORTS', 'லக்ஷ்மி'], ['STAR WATCH WORKS'], ['HARBOUR AGENCIES'], ['ASIAN LUGGAGE', 'බෑග්'], ['PETTAH PLASTICS', 'ප්ලාස්ටික්'], ['CEYLON GEMS', 'මැණික්'],
 ]
+/** What the food stalls on Galle Face sell. */
+const SNACKS: [string, string?][] = [
+  ['ISSO WADE', 'ඉස්සෝ වඩේ'], ['KING COCONUT', 'තැඹිලි'], ['HOT KOTTU', 'කොත්තු'], ['SEA BREEZE GRILL'], ['DEVILLED CRAB', 'கடல் உணவு'], ['ICE CREAM', 'අයිස්ක්‍රීම්'], ['PANI PURI'], ['SUNSET SNACKS', 'කෑම'],
+]
 const BOARDS = [['#b3202a', '#fff'], ['#f2c21a', '#1c1c1c'], ['#0d4f8b', '#fff'], ['#f4f1e8', '#b3202a'], ['#0c6b45', '#fff'], ['#1c1c20', '#f2c21a'], ['#e36f1e', '#fff'], ['#f4f1e8', '#0d4f8b'], ['#5b1e63', '#ffe9b0']]
 
 function signAtlas() {
-  const cols = 4, rows = SIGNS / cols, w = 512, h = 128
+  const { across: cols, down: rows } = SIGNS, w = 512, h = 128
   const canvas = document.createElement('canvas')
   canvas.width = cols * w
   canvas.height = rows * h
   const ctx = canvas.getContext('2d')!
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  for (let i = 0; i < SIGNS; i++) {
-    const x = (i % cols) * w, y = Math.floor(i / cols) * h, [name, local] = NAMES[i % NAMES.length], [back, ink] = BOARDS[(i * 5 + (i >> 3)) % BOARDS.length]
+  for (let i = 0; i < SIGNS.shop + SIGNS.stall; i++) {
+    const x = (i % cols) * w, y = Math.floor(i / cols) * h, [name, local] = SNACKS[i - SIGNS.shop] ?? NAMES[i % NAMES.length], [back, ink] = BOARDS[(i * 5 + (i >> 3)) % BOARDS.length]
     ctx.save()
     ctx.beginPath()
     ctx.rect(x, y, w, h)

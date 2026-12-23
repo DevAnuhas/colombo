@@ -1,9 +1,8 @@
 import { BackSide, FogExp2, HemisphereLight, Mesh, PMREMGenerator, Scene, ShaderMaterial, SphereGeometry, Vector3, type WebGLRenderer } from 'three'
 import { SunLight } from 'three/addons/lights/SunLight.js'
 import { NOISE, NOISE_MAP, SKY, SUN } from './atmosphere'
+import { QUALITY } from '../quality'
 import { MIRRORED } from './water'
-
-const SHADOW_REACH = 620 // metres of view depth covered by the two shadow cascades
 
 const DOME_VERTEX = 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
 
@@ -66,8 +65,8 @@ export function createSky(scene: Scene, renderer: WebGLRenderer) {
   const sun = new SunLight('#ffbd78', 5.6)
   sun.position.copy(SUN)
   sun.castShadow = true
-  sun.shadow.mapSize.setScalar(2048)
-  sun.shadow.camera.far = SHADOW_REACH
+  sun.shadow.mapSize.setScalar(QUALITY.shadowMap)
+  sun.shadow.camera.far = QUALITY.shadowReach // metres of view depth, shared by two cascades
   sun.shadow.bias = -0.0003
   sun.shadow.normalBias = 0.1
   sun.shadow.radius = 1.6

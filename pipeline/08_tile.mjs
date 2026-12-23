@@ -20,6 +20,7 @@ const out = `${root}web/public/tiles/`
 const read = (name) => JSON.parse(readFileSync(`${root}data/work/${name}.json`))
 const { buildings, heroes, ...stats } = read('buildings')
 const ground = read('ground')
+const outskirts = read('outskirts')
 const fields = readFileSync(`${root}data/work/fields.bin`)
 
 const TILE = 250, GRID_X0 = -780, GRID_Z0 = -1665, GRID_N = 12
@@ -212,23 +213,33 @@ ground.tiles.forEach(({ tx, tz, surface, shore, kerb, rails, marks }, index) => 
 })
 
 const land = new Mesh(cx, cz, 0.5), water = new Mesh(cx, cz, 0.5)
-for (const [name, drop] of [['around', 0], ['under', 2]])
-  for (const [kind, polys] of Object.entries(ground.far[name]))
+for (const [surface, drop] of [[outskirts.far, 0], [ground.under, 2]])
+  for (const [kind, polys] of Object.entries(surface))
     for (const rings of polys) {
       if (kind in WATER) water.cap(rings, WATER_Y - drop, WATER[kind])
       else land.cap(rings, -drop, GROUND.land)
     }
 const baseBytes = pack('base.bin', cx, cz, { solids: { list: skyline, q: 0.05 }, meshes: { ground: land, water } })
 
+// The city beyond the grid: always resident, in chunks so what is behind the camera can be skipped.
+const flat = (list) => list.flatMap((b) => b.solids.map((s) => ({ b, s })))
+const ring = outskirts.chunks.map(({ x, z, surface, buildings }, i) => {
+  const mesh = new Mesh(x, z, 0.05)
+  for (const [name, polys] of Object.entries(surface)) for (const rings of polys) mesh.cap(rings, 0, GROUND[name])
+  return { file: `ring_${i}.bin`, bytes: pack(`ring_${i}.bin`, x, z, { solids: { list: flat(buildings), q: 0.05 }, meshes: { ground: mesh } }) }
+})
+ring.push({ file: 'ring_far.bin', bytes: pack('ring_far.bin', cx, cz, { solids: { list: flat(outskirts.towers), q: 0.25 }, meshes: {} }) })
+const ringBytes = ring.reduce((s, r) => s + r.bytes, 0)
+
 const scene = deflateSync(readFileSync(`${root}data/work/scene.json`), { level: 9 })
 writeFileSync(`${out}scene.bin`, scene)
 hash.update(scene)
 
-const bytes = tiles.reduce((s, t) => s + t.bytes, baseBytes + scene.length)
+const bytes = tiles.reduce((s, t) => s + t.bytes, baseBytes + ringBytes + scene.length)
 const manifest = {
   version: 2, rev: hash.digest('hex').slice(0, 10),
   origin: { lat: 6.927, lng: 79.845 }, tileSize: TILE, samples: ground.samples, grid: { x0: GRID_X0, z0: GRID_Z0, n: GRID_N },
-  spawn: ground.spawn, heroes, base: { file: 'base.bin', bytes: baseBytes, buildings: tall }, scene: { file: 'scene.bin', bytes: scene.length },
+  spawn: ground.spawn, heroes, base: { file: 'base.bin', bytes: baseBytes, buildings: tall }, scene: { file: 'scene.bin', bytes: scene.length }, ring,
   stats: { merged: stats.merged, sources: stats.sources, heights: stats.heights, solids: solidCount, bytes },
   tiles,
 }
@@ -237,5 +248,5 @@ const total = bytes + statSync(`${out}manifest.json`).size
 const biggest = tiles.reduce((a, b) => (b.bytes > a.bytes ? b : a))
 console.log(`tiles: ${stats.merged} merged buildings (${Object.entries(stats.sources).map(([k, v]) => `${k} ${v}`).join(', ')}), ` +
   `${tiles.length} tiles + base.bin (${tall} buildings of ${TALL} m or more), ${(triangleCount / 1e3).toFixed(0)} k packed triangles`)
-console.log(`tiles: ${(total / 1e6).toFixed(2)} MB total, base ${(baseBytes / 1e3).toFixed(0)} kB, scene ${(scene.length / 1e3).toFixed(0)} kB, ` +
+console.log(`tiles: ${(total / 1e6).toFixed(2)} MB total, base ${(baseBytes / 1e3).toFixed(0)} kB, outskirts ${(ringBytes / 1e3).toFixed(0)} kB, scene ${(scene.length / 1e3).toFixed(0)} kB, ` +
   `largest ${biggest.id} ${(biggest.bytes / 1e3).toFixed(0)} kB`)

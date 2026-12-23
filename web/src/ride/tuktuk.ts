@@ -20,16 +20,62 @@ function arch(z: number, edge: number, crown: number, half: number, bits = 9): P
   })
 }
 
+/** How far forward the front panels stand, how far the nose stands out from them, and how wide they are, by height. */
+const COWL: [y: number, z: number, nose: number, wide: number][] = [
+  [0.34, -0.8, 0.02, 0.9], [0.44, -0.85, 0.05, 0.95], [0.53, -0.89, 0.085, 0.98], [0.64, -0.92, 0.11, 1], [0.76, -0.93, 0.12, 1], [0.86, -0.915, 0.115, 1], [0.93, -0.88, 0.09, 0.99], [0.985, -0.82, 0.05, 0.975], [1.02, -0.735, 0.012, 0.96],
+]
+/** Flat front panels that wrap round to the sides, with a raised nose down the middle that carries the headlamp. */
+function cowl(m: Model) {
+  const wing = (s: number) => COWL.map(([y, z, , w]) => [[0.15, 0], [0.27, 0.012], [0.38, 0.045], [0.455, 0.105], [0.5, 0.19], [0.52, 0.3], [0.525, -0.4 - z]].map(([x, back]) => [s * x * (x > 0.2 ? w : 1), y, z + back] as P3))
+  const nose = COWL.slice(2).map(([y, z, out]) => [[-0.15, 0], [-0.142, 0.55], [-0.112, 0.86], [-0.06, 0.98], [0, 1], [0.06, 0.98], [0.112, 0.86], [0.142, 0.55], [0.15, 0]].map(([x, k]) => [x, y, z - out * k] as P3))
+  const flip = (rows: P3[][]) => rows.map((row) => [...row].reverse())
+  const lining = (rows: P3[][]) => rows.map((row) => row.map(([x, y, z]) => [x * 0.97, y, z + 0.015] as P3))
+  for (const [rows, mirrored] of [[wing(1), true], [wing(-1), false], [nose, true]] as const) {
+    m.loft(mirrored ? flip(rows) : rows, PAINT, { closed: false, caps: false })
+    m.loft(mirrored ? lining(rows) : flip(lining(rows)), FRAME, { closed: false, caps: false })
+  }
+  // Scuttle: closes the top back to the foot of the windscreen.
+  const rim = [...wing(-1).at(-1)!].reverse().concat(nose.at(-1)!.slice(1, -1), wing(1).at(-1)!)
+  m.loft([rim.map(([x, , z]) => [x * 0.98, 1.032, Math.max(z, -0.63)] as P3), rim], PAINT, { closed: false, caps: false, smooth: false })
+  m.box([0.34, 0.24, 0.02], [0, 0.45, -0.77], FRAME)
+  // Headlamp: chrome bezel, fluted lens, and the bulb behind it.
+  const at = 0.765, z = -1.05
+  m.cylinder(0.112, 0.125, 0.06, [0, at, z + 0.015], FRAME, [-Math.PI / 2, 0, 0], 26)
+  m.add(m.torus(0.104, 0.015, 8, 30), STEEL, [0, at, z - 0.016])
+  m.cylinder(0.098, 0.098, 0.012, [0, at, z - 0.014], STEEL, [-Math.PI / 2, 0, 0], 26)
+  m.ball(0.097, [0, at, z - 0.012], { color: '#c3cfd2', rough: 0.07, metal: 0.72 }, [1, 1, 0.34], 22)
+  m.ball(0.036, [0, at, z - 0.028], { color: '#fff3d6', rough: 0.12, glow: 1 }, [1, 1, 0.6], 12)
+  for (const x of [-0.06, -0.03, 0.03, 0.06]) m.box([0.003, 2 * Math.sqrt(0.0081 - x * x) - 0.02, 0.004], [x, at, z - 0.045 + Math.abs(x) * 0.16], STEEL)
+  m.box([0.36, 0.1, 0.014], [0, 0.575, -1.008], { color: '#f4f4ee', rough: 0.5 })
+  for (const s of [-1, 1]) {
+    // Turn signals in dark housings, and the intake slots under the windscreen.
+    m.box([0.1, 0.062, 0.05], [s * 0.36, 0.8, -0.885], FRAME, [0, s * -0.36, 0]).box([0.082, 0.046, 0.05], [s * 0.361, 0.8, -0.894], { color: '#ff8a1c', rough: 0.2, glow: 3 }, [0, s * -0.36, 0])
+    for (let k = 0; k < 3; k++) m.box([0.16 - k * 0.012, 0.01, 0.03], [s * 0.255, 0.945 - k * 0.026, -0.868 - k * 0.012], FRAME, [0, s * -0.12, 0])
+  }
+}
+
+/** Fork and mudguard, which turn with the front wheel. `at` is the hub. */
+export function tukFork(m = new Model(), at: P3 = [0, 0, 0]) {
+  const [x, y, z] = at
+  const guard = Array.from({ length: 13 }, (_, i) => {
+    const a = Math.PI * (0.03 + (i / 12) * 0.83), rise = Math.sin(a), run = -Math.cos(a), r = 0.258 + (i === 0 ? 0.012 : 0)
+    return [[-0.088, 0.2], [-0.094, 0.235], [-0.082, 0.262], [-0.045, 0.276], [0, 0.28], [0.045, 0.276], [0.082, 0.262], [0.094, 0.235], [0.088, 0.2]].map(([px, k]) => [x + px, y + rise * (k + r - 0.258), z + run * (k + r - 0.258)] as P3)
+  })
+  m.loft(guard.map((row) => [...row].reverse()), PAINT, { closed: false, caps: false })
+  m.loft(guard.map((row) => row.map(([px, py, pz]) => [x + (px - x) * 0.93, y + (py - y) * 0.975, z + (pz - z) * 0.975] as P3)), FRAME, { closed: false, caps: false })
+  for (const s of [-1, 1]) m.tube([[x + s * 0.112, y, z], [x + s * 0.112, y + 0.2, z + 0.03], [x + s * 0.09, y + 0.34, z + 0.07]], 0.017, FRAME, 7).cylinder(0.03, 0.03, 0.02, [x + s * 0.115, y, z], STEEL, [0, 0, Math.PI / 2], 10)
+  m.cylinder(0.045, 0.045, 0.24, [x, y + 0.36, z + 0.09], FRAME, [0.2, 0, 0], 10)
+  return m
+}
+
 /** Everything that leans with the body. */
 export function tukBody(coarse = false) {
   const m = new Model(coarse)
   // Tub: floor pan, then rear quarters that close around the passenger bench.
   m.loft([[-0.42, 1.02, 0.36], [-0.3, 1.18, 0.36], [0.36, 1.2, 0.36], [0.44, 1.24, 0.36]].map(([z, w, y]) => rounded(w, 0.25, y, z, 0.05)), PAINT)
   m.loft([[0.36, 1.18, 0.62, 0.05], [0.44, 1.24, 0.9, 0.09], [0.85, 1.27, 0.94, 0.12], [1.16, 1.22, 0.93, 0.14], [1.29, 1.08, 0.86, 0.16]].map(([z, w, y, r]) => rounded(w, 0.29, y, z, r, 4)), PAINT)
-  // Cowl: short and upright, rounded into the headlamp, tucked up over the front wheel.
-  m.loft([[-0.4, 1.02, 0.27, 0.99, 0.1], [-0.6, 1.04, 0.33, 1.03, 0.15], [-0.78, 0.98, 0.42, 1.03, 0.2], [-0.92, 0.84, 0.48, 1.0, 0.22], [-1.01, 0.64, 0.53, 0.94, 0.19], [-1.05, 0.42, 0.59, 0.87, 0.13]]
-    .map(([z, w, y0, y1, r]) => rounded(w, y0, y1, z, r, 4)).reverse(), PAINT)
-  m.box([0.9, 0.05, 0.34], [0, 1.0, -0.62], FRAME, [-0.12, 0, 0]) // dash
+  cowl(m)
+  m.box([0.9, 0.05, 0.3], [0, 1.0, -0.48], FRAME, [-0.12, 0, 0]) // dash
   for (const s of [-1, 1]) m.box([0.02, 0.05, 0.62], [s * 0.627, 0.66, 0.79], YELLOW, [0, s * 0.03, 0]).box([0.014, 0.03, 0.8], [s * 0.612, 0.33, 0.02], STEEL)
 
   // Canvas hood on hoops: rises from the windscreen rail, runs flat, then rolls down the back.
@@ -55,7 +101,6 @@ export function tukBody(coarse = false) {
     m.box([0.15, 0.2, 0.05], [s * 0.45, 0.72, 1.275], FRAME)
     m.cylinder(0.052, 0.052, 0.03, [s * 0.45, 0.765, 1.305], { color: '#c8160c', rough: 0.2, glow: 2 }, [Math.PI / 2, 0, 0], 16)
     m.cylinder(0.04, 0.04, 0.03, [s * 0.45, 0.67, 1.305], { color: '#ff8a1c', rough: 0.2, glow: 3 }, [Math.PI / 2, 0, 0], 14)
-    m.ball(0.035, [s * 0.36, 0.9, -0.93], { color: '#ff8a1c', rough: 0.2, glow: 3 }, undefined, 8)
   }
 
   // Windscreen, split wiper, sun strip.
@@ -63,13 +108,6 @@ export function tukBody(coarse = false) {
   m.box([1.04, 0.035, 0.035], [0, 1.02, -0.655], FRAME).box([1.1, 0.04, 0.04], [0, 1.61, -0.47], FRAME)
   m.box([0.98, 0.1, 0.018], [0, 1.545, -0.497], { color: '#0f5c34', rough: 0.5 }, [0.29, 0, 0])
   m.tube([[0.1, 1.04, -0.665], [-0.12, 1.26, -0.6]], 0.007, FRAME, 4)
-  m.cylinder(0.095, 0.118, 0.07, [0, 0.755, -1.06], STEEL, [Math.PI / 2, 0, 0], 22)
-  m.ball(0.098, [0, 0.755, -1.08], { color: '#fff3d6', rough: 0.12, glow: 1 }, [1, 1, 0.4], 18)
-  m.box([0.34, 0.09, 0.012], [0, 0.575, -1.062], { color: '#f4f4ee', rough: 0.5 })
-  // Front mudguard hugging the wheel, and the fork.
-  const front = Array.from({ length: 8 }, (_, i) => { const a = Math.PI * (0.1 + (i / 7) * 0.8), y = 0.215 + Math.sin(a) * 0.27, z = -1.0 - Math.cos(a) * 0.27; return [[-0.09, y - 0.03, z], [-0.075, y, z], [0.075, y, z], [0.09, y - 0.03, z]] as P3[] })
-  m.loft(front.reverse(), FRAME, { closed: false, caps: false })
-  for (const s of [-1, 1]) m.tube([[s * 0.1, 0.215, -1.0], [s * 0.1, 0.5, -0.94]], 0.018, FRAME, 6)
 
   // Back: window in the canvas, engine lid with louvres, bumper hoop.
   m.box([1.16, 0.5, 0.014], [0, 1.12, 1.262], CANVAS)
@@ -148,12 +186,15 @@ export function createTukTuk() {
     body.add(mesh)
   }
   // The player's own colour is baked in: there is no instance colour outside the traffic.
-  const geometry = shell.build(), tone = geometry.attributes.tone, finish = geometry.attributes.finish
-  for (let i = 0; i < tone.count; i++) if (finish.getW(i) > 0.5) tone.setXYZ(i, 0.60, 0.022, 0.018)
-  solid(geometry, body)
+  const painted = (geometry: ReturnType<Model['build']>) => {
+    const { tone, finish } = geometry.attributes
+    for (let i = 0; i < tone.count; i++) if (finish.getW(i) > 0.5) tone.setXYZ(i, 0.60, 0.022, 0.018)
+    return geometry
+  }
+  solid(painted(shell.build()), body)
   label(2 / 3, 1, 0.46, 0.115, 0.645, 1.312)
   label(1 / 3, 2 / 3, 0.86, 0.2, 0.955, 1.272)
-  label(0, 1 / 3, 0.34, 0.088, 0.575, -1.07, true)
+  label(0, 1 / 3, 0.34, 0.088, 0.575, -1.017, true)
 
   const wheel = (x: number, z: number) => {
     const pivot = new Group(), spin = new Group()
@@ -163,7 +204,9 @@ export function createTukTuk() {
     root.add(pivot)
     return { pivot, spin }
   }
-  const front = wheel(0, -1.0), rear = [wheel(-0.575, 0.82), wheel(0.575, 0.82)]
+  const front = wheel(0, -1.0)
+  solid(painted(tukFork().build()), front.pivot)
+  const rear = [wheel(-0.575, 0.82), wheel(0.575, 0.82)]
   const shade = contactShade(), patch = new Mesh(shade.geometry, shade.material)
   patch.scale.set(1.0, 1, 1.62)
   root.add(body, patch)

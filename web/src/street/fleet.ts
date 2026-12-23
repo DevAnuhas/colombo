@@ -1,7 +1,7 @@
 /** Models for the ambient traffic, all nose towards -z with wheels on y = 0. */
 import { CanvasTexture, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, type BufferGeometry } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { tukBody, tukWheel } from '../ride/tuktuk'
+import { tukBody, tukFork, tukWheel } from '../ride/tuktuk'
 import { Model, rounded, type Finish } from '../world/model'
 
 type P3 = [number, number, number]
@@ -126,7 +126,7 @@ function busBoards() {
 }
 
 function tuk(coarse: boolean) {
-  const m = tukBody(coarse)
+  const m = tukFork(tukBody(coarse), [0, 0.215, -1.0])
   for (const at of [[0, 0.215, -1.0], [-0.575, 0.215, 0.82], [0.575, 0.215, 0.82]] as P3[]) tukWheel(m, at)
   return m.build()
 }

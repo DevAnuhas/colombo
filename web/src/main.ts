@@ -1,4 +1,6 @@
 import { ACESFilmicToneMapping, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three'
+import { placeNear, placesOf } from './places'
+import { QUALITY } from './quality'
 import { Collision, type Obstacle } from './ride/Collision'
 import { createInput } from './ride/input'
 import { createTukTuk } from './ride/tuktuk'
@@ -10,6 +12,7 @@ import { plantTrees } from './street/vegetation'
 import { TileStreamer } from './tiles/TileStreamer'
 import type { Manifest } from './tiles/format'
 import { createHud } from './ui/Hud'
+import { createMinimap } from './ui/Minimap'
 import { installHaze } from './world/atmosphere'
 import { addHeroes } from './world/heroes'
 import { createSky } from './world/sky'
@@ -18,10 +21,10 @@ import { createLibrary } from './world/textures'
 
 const STEP = 1 / 60
 const MAX_CATCH_UP = 0.25 // seconds of simulation per frame, so a stall slows time instead of teleporting
-const SHARPEST = 2 // device pixels per CSS pixel; steps down when the GPU cannot keep up
 const SLOW_FRAME = 1 / 50
 
-const hud = createHud(document.querySelector<HTMLElement>('#hud')!)
+const overlay = document.querySelector<HTMLElement>('#hud')!
+const hud = createHud(overlay)
 
 async function start() {
   const tilesUrl = new URL('tiles/', document.baseURI).href
@@ -37,6 +40,7 @@ async function start() {
   renderer.toneMappingExposure = 1.08
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = PCFShadowMap
+  canvas.addEventListener('webglcontextrestored', () => location.reload()) // phones drop the context of a tab in the background; tiles do not keep what it takes to rebuild it
   renderer.info.autoReset = false // the mirror and the main view count as one frame
 
   const [library, street] = await Promise.all([createLibrary(renderer), loadScene(`${tilesUrl}${manifest.scene.file}?v=${manifest.rev}`)])
@@ -61,39 +65,60 @@ async function start() {
 
   let yaw = 0 // the camera's heading, which trails the vehicle's
   let reach = 1 // how much of the chase distance is free of walls
+  let waiting = true // for the streets around the player; the view stays hidden and nobody drives until they are in
   const teleport = (x: number, z: number, heading?: number) => {
     vehicle.teleport(x, z, heading)
     yaw = vehicle.heading
     reach = 1
+    traffic.restart()
+    waiting = true
   }
-  const respawn = () => teleport(manifest.spawn.x, manifest.spawn.z, manifest.spawn.heading)
-  const readInput = createInput(respawn)
+
+  const places = placesOf(manifest), linked = () => places.find(({ slug }) => location.hash === `#${slug}`)
+  let home = linked() ?? places[0]
+  const respawn = () => teleport(home.start.x, home.start.z, home.start.heading)
+  const jump = (place: typeof home) => {
+    home = place
+    history.replaceState(null, '', `#${place.slug}`) // the address bar always holds a link to share
+    respawn()
+  }
+  addEventListener('hashchange', () => { const place = linked(); if (place) jump(place) })
+  hud.places(places, jump)
+  const minimap = createMinimap(hud.map, street, manifest, places)
+  const readInput = createInput(overlay, respawn)
   respawn()
 
   let fixedView: { from: [number, number, number]; to: [number, number, number]; fov: number } | null = null
-  let sharpness = Math.min(devicePixelRatio, SHARPEST)
+  let sharpness = Math.min(devicePixelRatio, QUALITY.sharpest)
   const resize = () => {
     renderer.setPixelRatio(sharpness)
-    renderer.setSize(innerWidth, innerHeight, false)
-    camera.aspect = innerWidth / innerHeight
+    renderer.setSize(canvas.clientWidth, canvas.clientHeight, false)
+    camera.aspect = canvas.clientWidth / canvas.clientHeight
     camera.fov = fixedView?.fov ?? (camera.aspect < 1 ? 74 : 60)
     camera.updateProjectionMatrix()
   }
   addEventListener('resize', resize)
   resize()
 
-  // Trade resolution for frame rate on machines that need it, a step at a time and never back up.
-  let slow = 0, settled = 0
+  // Trade resolution for frame rate on machines that need it, a step at a time. When a step does not help, something
+  // else sets the pace, such as a phone saving power: take it back and leave it at that.
+  let time = -3, frames = 0, before = 0, sharper = sharpness, final = false
   const adapt = (dt: number) => {
-    if (streamer.pendingCount || (settled += dt) < 3 || document.hidden) return
-    slow = dt > SLOW_FRAME ? slow + dt : Math.max(0, slow - dt)
-    if (slow < 1.5 || sharpness <= 1) return
-    sharpness = Math.max(1, sharpness - 0.25)
-    slow = settled = 0
+    if (final || streamer.pendingCount || document.hidden || (time += dt) < 0) return
+    frames++
+    if (time < 1.5) return
+    const mean = time / frames, helped = !before || mean < before * 0.93, slow = mean > SLOW_FRAME && sharpness > QUALITY.coarsest
+    time = frames = 0
+    if (helped && !slow) return void (before = 0)
+    final = !helped
+    before = mean
+    ;[sharpness, sharper] = [helped ? Math.max(QUALITY.coarsest, sharpness - 0.25) : sharper, sharpness]
+    time = -1
     resize()
   }
 
   const target = new Vector3()
+  /** Trail behind the vehicle, farther back on an upright phone, where the thumb controls cover the lower part. */
   const chase = (dt: number) => {
     if (fixedView) {
       camera.position.set(...fixedView.from)
@@ -101,7 +126,7 @@ async function start() {
       return
     }
     yaw += Math.atan2(Math.sin(vehicle.heading - yaw), Math.cos(vehicle.heading - yaw)) * Math.min(1, dt * 4)
-    const distance = 6.4 + Math.abs(vehicle.speed) * 0.12
+    const distance = (camera.aspect < 1 ? 8.4 : 6.4) + Math.abs(vehicle.speed) * 0.12
     const bx = -Math.sin(yaw) * distance, bz = Math.cos(yaw) * distance
     const free = Math.max(0.3, collision.clear(vehicle.x, vehicle.z, vehicle.x + bx, vehicle.z + bz) - 0.08)
     reach = free < reach ? free : reach + (free - reach) * Math.min(1, dt * 3)
@@ -109,16 +134,20 @@ async function start() {
     camera.lookAt(target.set(vehicle.x + Math.sin(yaw) * 5, 1.75, vehicle.z - Math.cos(yaw) * 5))
   }
 
-  let last = performance.now(), owed = 0, ready = false
-  renderer.setAnimationLoop((now: number) => {
-    const frame = (now - last) / 1000, dt = Math.min(frame, MAX_CATCH_UP)
+  let last = performance.now(), owed = 0, looked = 0
+  renderer.setAnimationLoop((now: number) => { // the first timestamp can predate `last`: it is when the frame began
+    const dt = Math.min(Math.max(0, now - last) / 1000, MAX_CATCH_UP)
     last = now
     streamer.update(vehicle.x, vehicle.z)
-    if (streamer.covers(vehicle.x, vehicle.z)) {
-      if (!ready) { ready = true; hud.ready() }
+    if (streamer.covers(vehicle.x, vehicle.z, waiting ? 150 : 0)) {
+      if (waiting) hud.ready()
+      waiting = false
       const input = readInput()
       for (owed += dt; owed >= STEP; owed -= STEP) vehicle.step(STEP, input)
       if (Math.abs(vehicle.speed) > 2) hud.moved()
+    } else {
+      hud.loading(placeNear(places, vehicle.x, vehicle.z)?.name ?? 'Colombo')
+      waiting = true
     }
     tuktuk.pose(vehicle, ground, dt)
     chase(dt)
@@ -128,10 +157,12 @@ async function start() {
     sky.follow(camera.position)
     plants.time.value = water.material.uniforms.time.value = now / 1000
     hud.speed(vehicle.speed)
+    minimap.update(vehicle.x, vehicle.z, vehicle.heading)
+    if ((looked -= dt) < 0) { looked = 0.3; hud.near(placeNear(places, vehicle.x, vehicle.z)) }
     renderer.info.reset()
     water.reflect(renderer, scene, camera, streamer.water)
     renderer.render(scene, camera)
-    adapt(frame)
+    adapt(dt)
   })
 
   if (new URLSearchParams(location.search).get('test') === '1') {

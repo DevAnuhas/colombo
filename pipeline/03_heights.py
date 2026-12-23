@@ -8,6 +8,7 @@ import numpy as np
 import shapely
 
 from common import EXTENT, FLOOR_M, OVERRIDES, WORK, load, load_overrides, num, polygons, road_width, unit
+from paint import BARE, FLAT, SHEET_ROOF, SHEETED, SLAB_ROOF, STALL_ROOF, STYLE, TILE_ROOF, TILED, WALL, pick, rgb, ring
 
 
 def zone_of(x, z):
@@ -35,39 +36,7 @@ CLASS_HEIGHT = {
     "warehouse": 9.0, "industrial": 9.0, "school": 10.0, "college": 13.0, "house": 7.0,
 }
 
-# Wall paint by zone: warm colonial cream in Fort, sun-faded house paint in Pettah, pale plaster elsewhere.
-CREAM = ["#efe3c4", "#f2ead6", "#e9d8b0", "#e6cfa0", "#f4eee0", "#dcbd8e", "#ead9bd", "#d8c3a0"]
-PLASTER = ["#e9e2d0", "#efe9dc", "#e3d6b8", "#dfd2b4", "#e8dcc4", "#dcd8cc", "#cfcabd", "#e6cfa8", "#d3dbd8", "#e5cdbb"]
-FADED = ["#d9b36c", "#86aaa5", "#c9896a", "#8fb0c4", "#dccfa8", "#b6c08c", "#cf9d97", "#e6dab9", "#9caabb", "#d6a251", "#c4d1c6",
-         "#e2c4a0", "#b98f7c", "#efe4c8"]
-CONCRETE = ["#c9c6be", "#bdbab2", "#d6d2c8", "#b9b6ae", "#d8cfbd", "#e0ddd4"]
-GLASS = ["#5f8296", "#5b8791", "#7e8a90", "#6b7f8c", "#8a8f8c", "#4f7480", "#74838a"]
-BALCONY = ["#e2e2dd", "#d9dcdb", "#e6dfd0", "#cfd3d2", "#ddd3c2"]
-SHED = ["#a9adac", "#8f9b9e", "#b7b2a6", "#7f9095", "#9c8f80", "#6f8c98"]
-TILE_ROOF = ["#a5593c", "#94502f", "#b0673f", "#85472f", "#9c6040", "#7b4a37"]
-SHEET_ROOF = ["#8d9496", "#a3684f", "#6f8590", "#9a9c98", "#7a8f7f", "#b0aca2", "#8a5a48"]
-SLAB_ROOF = ["#b5b1a7", "#a5a29a", "#c0bbb0", "#98968f"]
-NAMED = {"silver": "#b8bcc0", "white": "#eeeeea", "fuchsia": "#a8407c", "green": "#5d8a5f", "gold": "#c9a13b", "blue": "#4a6f9c"}
-# Keep in sync with web/src/kit/styles.ts.
-# 0 is a footprint that only collides: its model is drawn by the app.
-STYLE = {"plaster": 1, "glass": 2, "ribbon": 3, "shop": 4, "shed": 5, "colonial": 6, "balcony": 7, "brick": 8}
-WALL = {"plaster": PLASTER, "glass": GLASS, "ribbon": CONCRETE, "shop": FADED, "shed": SHED, "colonial": CREAM, "balcony": BALCONY,
-        "brick": ["#b23a36"]}
-FLAT, TILED, SHEETED, BARE = 0, 1, 2, 3  # roof kinds: slab with parapet, pitched tile, pitched sheet, slab without parapet
 STREET, PARTY = 1, 2  # edge flags; the upper 6 bits hold the clear depth in front of the wall in 25 cm steps
-
-
-KIOSK = ["#2f8fb5", "#e0a02f", "#3f9a68", "#c8503c", "#efe6d0", "#d27a98", "#efe6d0", "#4c7fc0"]  # food stalls on the Green are painted to be seen
-STALL_ROOF = ["#c9d2d4", "#a83e32", "#2f6f9c", "#3b7f56"]
-
-
-def pick(palette, key, salt):
-    return palette[int(unit(key, salt) * len(palette))]
-
-
-def rgb(color):
-    color = NAMED.get(color, color)
-    return [int(color[i:i + 2], 16) for i in (1, 3, 5)] if color.startswith("#") and len(color) == 7 else None
 
 
 def resolve_height(b, zone, area):
@@ -86,7 +55,7 @@ def resolve_height(b, zone, area):
     if (h := CLASS_HEIGHT.get(tags.get("building"))) is not None:
         return h, "building type"
     if area < 150 and open_ground.distance(shapely.centroid(b["geom"])) < 15:
-        return FLOOR_M + 0.5, "kiosk"  # food stalls on Galle Face Green, not 4 storey blocks
+        return 3.4 + unit(b["id"], "jitter") * 0.6, "kiosk"  # food stalls on Galle Face Green, not 4 storey blocks
     small, large, limit = ZONE_FLOORS[zone]
     lo, hi = large if area > limit else small
     floors = lo + int(unit(b["id"], "floors") * (hi - lo + 1))
@@ -175,7 +144,7 @@ for b in merged["buildings"] + merged["parts"]:
         base = max(top - 0.6, 0)
     elif base >= top:
         base = 0.0
-    style = style_of(b, zone, top, shape.area, shapely.dwithin(main_roads, shape, 14))
+    style = "stall" if source == "kiosk" else style_of(b, zone, top, shape.area, shapely.dwithin(main_roads, shape, 14))
     canopy = tags.get("building") == "roof"
     r = unit(b["id"], "tile")
     if canopy:
@@ -193,7 +162,7 @@ for b in merged["buildings"] + merged["parts"]:
     wall = rgb(facades[b["id"]]["wall"]) if b["id"] in facades else rgb(tags.get("building:colour", "")) or rgb(pick(WALL[style], b["id"], "wall"))
 
     if source == "kiosk":
-        wall, roof = rgb(pick(KIOSK, b["id"], "wall")), rgb(pick(STALL_ROOF, b["id"], "roof"))
+        roof = rgb(pick(STALL_ROOF, b["id"], "roof"))
 
     solids = []
     for poly in b["polys"]:
@@ -236,13 +205,6 @@ for b in out:
         if taller:
             b["solids"][k] = (poly.buffer(0.2, join_style="mitre"), lo, hi)
             grown += 1
-
-def ring(coords, ccw):
-    """Rounded open ring; exteriors run counter-clockwise in (x, z), which makes walls face outwards."""
-    c = np.round(np.asarray(coords)[:-1], 2)
-    area = np.sum(c[:, 0] * np.roll(c[:, 1], -1) - np.roll(c[:, 0], -1) * c[:, 1])
-    return c if (area > 0) == ccw else c[::-1]
-
 
 shapely.prepare(water)
 for b in out:

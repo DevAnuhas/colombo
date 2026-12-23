@@ -106,6 +106,8 @@ vec4 fieldsAt(vec2 p) {
   vec2 uv = (p - uFields.xy) * uFields.z;
   return uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0 ? vec4(1.0, 0.0, 0.0, 0.0) : texture2D(tFields, uv);
 }
+/** Metres outside the tile grid; zero or less inside it. */
+float outside(vec2 p) { vec2 half_ = vec2(0.5 / uFields.z), d = abs(p - uFields.xy - half_) - half_; return max(d.x, d.y); }
 // 1 inside [lo, hi], antialiased over w.
 float band(float v, float lo, float hi, float w) { return smoothstep(lo - w, lo + w, v) * (1.0 - smoothstep(hi - w, hi + w, v)); }
 `

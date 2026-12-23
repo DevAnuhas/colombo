@@ -67,7 +67,7 @@ vec3 skyColor(vec3 d) {
 const HAZE = /* glsl */ `
 float hazeAmount(float dist, float height) {
   float thin = mix(1.0, 0.62, smoothstep(0.0, 320.0, height));
-  return 1.0 - exp(-pow(dist * 0.00043 * thin, 1.32));
+  return 1.0 - exp(-pow(dist * 0.00046 * thin, 1.45));
 }
 `
 

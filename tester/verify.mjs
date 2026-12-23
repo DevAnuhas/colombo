@@ -2,8 +2,10 @@
 // Usage: pnpm dev (or pnpm preview) in one terminal, then pnpm verify [url]
 import { mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { inflateRawSync } from 'node:zlib'
 import { chromium } from 'playwright'
 import { placesOf } from '../web/src/places.ts'
+import { follow, streetAhead } from './streets.mjs'
 
 const url = process.argv[2] ?? 'http://localhost:5173/'
 const out = fileURLToPath(new URL('./out/', import.meta.url))
@@ -79,9 +81,9 @@ await page.waitForTimeout(500)
 await page.screenshot({ path: `${out}desktop-hud.png` })
 check(await page.locator('.hint').isVisible() && !(await page.locator('.pedals').isVisible()), 'desktop shows the keyboard hint and no thumb controls')
 
-// Drive north with real key presses, steering back to the line of the road and braking for traffic like anyone would.
-const line = { x: start.x, z: start.z, heading: start.heading }
-let state = start, travelled = 0, lost = 0, looks = 0
+// Drive north with real key presses, following the street and braking for traffic like anyone would.
+const scene = JSON.parse(inflateRawSync(await (await fetch(new URL(`tiles/${manifest.scene.file}?v=${manifest.rev}`, url))).bytes())), street = streetAhead(scene, start, 200)
+let state = start, at = 0, travelled = 0, lost = 0, looks = 0
 const began = Date.now()
 let steering = null, pedal = 'KeyW', waits = 0
 const press = async (key) => {
@@ -101,17 +103,10 @@ while (travelled < 150 && Date.now() - began < 90_000) {
   await page.waitForTimeout(40)
   state = await sim()
   if (!(looks++ % 10) && !(await arrow())) lost++
-  const dx = state.x - line.x, dz = state.z - line.z
-  travelled = dx * Math.sin(line.heading) - dz * Math.cos(line.heading)
-  const drift = dx * Math.cos(line.heading) + dz * Math.sin(line.heading)
-  const error = (line.heading - state.heading) - drift * 0.06
-  const want = error > 0.02 ? 'KeyD' : error < -0.02 ? 'KeyA' : null
-  const queue = state.traffic.some((c) => {
-    const rx = c.x - state.x, rz = c.z - state.z, ahead = rx * Math.sin(state.heading) - rz * Math.cos(state.heading), side = rx * Math.cos(state.heading) + rz * Math.sin(state.heading)
-    // Keep a car length to whoever is in front, and more the faster they are being approached.
-    return ahead > 0 && Math.abs(side) < 2.4 && (ahead < 6.5 || (ahead < 9 + state.speed * 1.2 && c.speed < state.speed + 0.5))
-  })
-  await press(queue ? 'Space' : 'KeyW')
+  const next = follow(street, at, state), want = next.steer > 0 ? 'KeyD' : next.steer < 0 ? 'KeyA' : null
+  at = next.at
+  travelled = at / 2
+  await press(next.brake ? 'Space' : 'KeyW')
   if (want !== steering) {
     if (steering) await page.keyboard.up(steering)
     if (want) await page.keyboard.down(want)
@@ -121,6 +116,7 @@ while (travelled < 150 && Date.now() - began < 90_000) {
 if (steering) await page.keyboard.up(steering)
 await page.keyboard.up(pedal)
 check(travelled >= 150, `drove ${travelled.toFixed(0)} m north in ${((Date.now() - began) / 1000).toFixed(1)} s, z ${start.z.toFixed(0)} to ${state.z.toFixed(0)}, arriving at ${(state.speed * 3.6).toFixed(0)} km/h, braked for traffic ${waits} times`)
+if (travelled < 150) console.log('      around it:', JSON.stringify({ x: state.x, z: state.z, heading: state.heading, traffic: state.traffic.filter((c) => Math.hypot(c.x - state.x, c.z - state.z) < 20) }))
 const fps = (await page.evaluate(() => window.frameCount)) / ((Date.now() - began) / 1000)
 check(fps >= FLOOR, `${fps.toFixed(0)} fps while driving (display rate), ${state.drawCalls} draw calls, ${(state.triangles / 1e3).toFixed(0)} k triangles in all passes`)
 check(state.collisions === 0, `${state.collisions} collisions on the way${state.collisions ? `, last with ${state.lastHit}` : ''}`)

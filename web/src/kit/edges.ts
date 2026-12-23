@@ -1,5 +1,6 @@
 /** Everything swept along a line: kerb stones, embankments, sea walls, bridge parapets, the beach slope, railway tracks. */
 import { SKIN } from './styles'
+import type { DecodedMesh } from '../tiles/format'
 import { frame, MeshBuilder, type Vec3 } from './MeshBuilder'
 
 /** Polyline in metres from the tile centre, as x, z pairs, with the road or water on the side its walls face. */
@@ -63,6 +64,26 @@ function railing(m: MeshBuilder, line: Line, base: number) {
   for (const f of stations(line, 2.1)) m.box(f, -0.04, 0.04, base, base + 1.05, -0.04, 0.04, 'b')
 }
 
+/**
+ * Bridge decks as seen from a distance and in the water: parapets with the edge of the slab, its underside, piers and
+ * abutments. All of it is built level; the caller bends it.
+ */
+export function decks(m: MeshBuilder, lines: Partial<Record<string, Line[]>>, under?: DecodedMesh) {
+  for (const line of lines.parapet ?? []) sweep(m.paint([224, 220, 208], SKIN.concrete), line,
+    [[-0.4, -0.55], [0.02, -0.55], [0.02, -0.12], [0.2, -0.06], [0.2, 0.14], [0.05, 0.18], [0.05, 0.78], [0.12, 0.82], [0.12, 0.94], [-0.32, 0.94], [-0.32, 0.82], [-0.25, 0.78], [-0.25, 0.1]])
+  for (const line of lines.guard ?? []) sweep(m.paint(CONCRETE, SKIN.concrete), line, [[-0.3, -0.55], [0.06, -0.55], [0.06, 0.2], [-0.24, 0.2], [-0.24, 0.1]])
+  for (const line of lines.abutment ?? []) sweep(m.paint(STONE, SKIN.stone), line, [[0.35, -2.5], [0.02, -0.06]]) // ends below the road
+  for (const [ax, az, bx, bz] of lines.pier ?? []) {
+    const f = frame(ax, az, bx, bz), columns = Math.max(1, Math.round(f.length / 3.4))
+    m.paint([196, 193, 184], SKIN.concrete).box(f, 0, f.length, -0.88, -0.5, -0.5, 0.5, 't')
+    for (let i = 0; i < columns; i++) { const u = ((i + 0.5) / columns) * f.length; m.tube(f.x + f.tx * u, f.z + f.tz * u, 0.42, -2.5, -0.8, 10, false) }
+  }
+  if (!under) return
+  m.paint([150, 147, 140], SKIN.concrete)
+  const { pos, idx, scale } = under, first = Array.from({ length: pos.length / 4 }, (_, i) => m.vert(pos[i * 4] * scale, pos[i * 4 + 1] * scale, pos[i * 4 + 2] * scale, [0, -1, 0]))
+  for (let i = 0; i < idx.length; i += 3) m.tri(first[idx[i]], first[idx[i + 2]], first[idx[i + 1]])
+}
+
 export function edges(m: MeshBuilder, lines: Partial<Record<string, Line[]>>) {
   m.seed = 0
   m.top = 0
@@ -77,10 +98,14 @@ export function edges(m: MeshBuilder, lines: Partial<Record<string, Line[]>>) {
     sweep(m.paint([222, 216, 202], SKIN.concrete), line, [[0.16, 0.14], [0.16, 0.66], [0.1, 0.74], [-0.44, 0.74], [-0.5, 0.66], [-0.5, 0.1]])
   }
   for (const line of lines.quay ?? []) sweep(m.paint(CONCRETE, SKIN.concrete), line, [[0, -2.5], [0, 0.3], [-0.6, 0.3], [-0.6, 0.1]])
-  for (const line of lines.bridge ?? []) {
-    sweep(m.paint(STONE, SKIN.stone), line, [[0, -2.5], [0, 0.05]])
-    sweep(m.paint([224, 220, 208], SKIN.concrete), line, [[0.08, 0], [0.08, 0.82], [0.14, 0.86], [0.14, 0.98], [-0.32, 0.98], [-0.32, 0.86], [-0.26, 0.82], [-0.26, 0]])
+  for (const line of lines.parapet ?? []) {
+    m.paint([224, 220, 208], SKIN.concrete)
+    for (const f of stations(line, 4)) m.box(f, -0.24, 0.24, 0.1, 1.08, -0.4, 0.24, 'b')
+    m.paint([226, 228, 226], SKIN.steel)
+    sweep(m, shifted(line, -0.1), [[0.035, 1.06], [0.035, 1.12], [-0.035, 1.12], [-0.035, 1.06], [0.035, 1.06]])
+    for (const f of stations(line, 2)) m.box(f, -0.03, 0.03, 0.93, 1.07, -0.13, -0.07, 'b')
   }
+  for (const line of lines.guard ?? []) railing(m, shifted(line, -0.12), 0.2)
   for (const line of lines.beach ?? []) sweep(m.paint([255, 255, 255], SKIN.wetSand), line, [[16, -2.6], [8, -1.04], [3.5, -0.32], [0, 0.12]])
   for (const line of lines.rails ?? []) {
     for (const side of [-0.838, 0.838]) {

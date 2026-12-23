@@ -86,12 +86,11 @@ void facade(int style, bool street) {
 
   // The wall itself.
   vec2 wuv = vec2(u + seed * 0.7, y);
-  float layer = style == S_SHED ? L_SHEET : style == S_BRICK ? L_BRICK : style == S_RIBBON || style == S_BALCONY ? L_CONCRETE : L_PLASTER;
-  Tex skin = tex(layer, wuv / (style == S_SHED || style == S_BRICK ? 2.0 : 4.0));
+  float layer = style == S_SHED ? L_SHEET : style == S_RIBBON || style == S_BALCONY ? L_CONCRETE : L_PLASTER;
+  Tex skin = tex(layer, wuv / (style == S_SHED ? 2.0 : 4.0));
   gAlbedo = vTint * skin.c * 1.12;
   gRough = skin.r;
   gNormal = normalize(N + (T * skin.n.x + vec3(0.0, skin.n.y, 0.0)) * 0.6);
-  if (style == S_BRICK) gAlbedo = mix(gAlbedo, vec3(0.86, 0.82, 0.74) * skin.c, step(0.5, fract(y / 1.3)));
   if (style == S_SHED && y < 1.1) gAlbedo = vec3(0.42, 0.40, 0.36);
 
   Opening o = Opening(0.75, 0.9, 2.25, 0.2, -1.0);
@@ -106,7 +105,6 @@ void facade(int style, bool street) {
   else if (style == S_SHED) { o = Opening(w * 0.34, H * 0.68, H * 0.8, 0.12, -1.0); open = open && !ground || (open && top > 6.0 && len > 5.0); frameColor = vec3(0.2); }
   else if (style == S_COLONIAL) { o = Opening(min(0.66, w * 0.26), 0.76, H - 0.95, 0.42, H - 0.95 - 0.62); frameColor = who < 0.55 ? vec3(0.66, 0.63, 0.56) : vec3(0.10, 0.17, 0.12); mullions = 2.0; if (ground && !street) { o.y0 = 0.9; o.y1 = min(H - 0.9, 3.2); o.spring = o.y1 - 0.6; } }
   else if (style == S_BALCONY) { o = Opening(w * 0.5 - 0.22, 0.12, H - 0.42, 0.9, -1.0); kind = 4; frameColor = vec3(0.12); mullions = 2.0; }
-  else if (style == S_BRICK) { o = Opening(min(0.62, w * 0.3), 0.7, H - 0.8, 0.5, H - 0.8 - 1.0); frameColor = vec3(0.75, 0.72, 0.65); }
   if (style == S_COLONIAL && ground && street && H > 3.4) { float hw = max(w * 0.5 - 0.42, 0.5); o = Opening(hw, 0.0, H - 0.85, 2.3, max(H - 0.85 - hw * 0.75, 1.6)); kind = 3; }
   if (shopfront && H > 2.9) { o = Opening(w * 0.5 - 0.2, 0.14, H - 1.05, 0.5, -1.0); kind = id > 0.78 ? 5 : 2; if (kind == 5) o.depth = 0.16; }
 

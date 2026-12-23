@@ -72,7 +72,7 @@ function* sides(s: Solid): Generator<{ f: Frame; flag: number }> {
   }
 }
 
-const PARAPET: Record<number, number> = { [STYLE.colonial]: 1.15, [STYLE.shop]: 0.85, [STYLE.shed]: 0.35, [STYLE.brick]: 1.4 }
+const PARAPET: Record<number, number> = { [STYLE.colonial]: 1.15, [STYLE.shop]: 0.85, [STYLE.shed]: 0.35 }
 
 export function shell(m: MeshBuilder, s: Solid) {
   if (s.style === 0) return
@@ -227,7 +227,7 @@ export function relief(m: MeshBuilder, s: Solid) {
     const ledge = (y: number, h: number, d: number, inset = 0) => m.box(f, inset - (inset ? 0 : d), L - inset + (inset ? 0 : d), y, y + h, 0, d, 'k')
     const flat = s.roofKind === ROOF.flat
 
-    if (s.style === STYLE.colonial || s.style === STYLE.brick) {
+    if (s.style === STYLE.colonial) {
       m.paint(trim, SKIN.concrete)
       if (flat) { ledge(s.top - 0.28, 0.24, 0.28); ledge(s.top - 0.04, 0.2, 0.5); ledge(s.top + (PARAPET[s.style] ?? 1) - 0.05, 0.14, 0.12) }
       for (let k = 0; k < count; k++) ledge(G + k * F - 0.14, 0.22, 0.17)

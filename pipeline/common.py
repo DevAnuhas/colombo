@@ -23,6 +23,7 @@ GRID_X0, GRID_Z0, GRID_N = -780.0, -1665.0, 12
 EXTENT = shapely.box(GRID_X0, GRID_Z0, GRID_X0 + GRID_N * TILE, GRID_Z0 + GRID_N * TILE)
 
 FLOOR_M = 3.2
+RISE_UNITS = 200  # steps per metre in the raster of bridge heights
 
 _to_local = Transformer.from_crs(
     4326, f"+proj=aeqd +lat_0={LAT0} +lon_0={LNG0} +units=m", always_xy=True
@@ -59,6 +60,15 @@ def unit(key, salt=""):
     return zlib.crc32(f"{key}{salt}".encode()) / 2**32
 
 
+def height_at(rise, x, z):
+    """Metres that bridge decks lift the ground here: the raster from 05_roads_water.py, read the way the app does."""
+    step = GRID_N * TILE / (len(rise) - 1)
+    u, v = (np.clip((np.asarray(a) - o) / step, 0, len(rise) - 1.001) for a, o in ((x, GRID_X0), (z, GRID_Z0)))
+    i, j = u.astype(int), v.astype(int)
+    f, g = u - i, v - j
+    return ((rise[j, i] * (1 - f) + rise[j, i + 1] * f) * (1 - g) + (rise[j + 1, i] * (1 - f) + rise[j + 1, i + 1] * f) * g) / RISE_UNITS
+
+
 def load_overrides():
     with open(OVERRIDES / "heights.csv", newline="") as f:
         return {r["osm_id"]: r for r in csv.DictReader(f)}
@@ -85,7 +95,7 @@ def road_width(tags):
     """Width of a drivable way, or None for paths and classes we do not draw.
 
     Motorways here are only the Port Access Elevated Highway: a viaduct with no at-grade ramps, so
-    flattening it would cut a road through the port. It waits for real bridge decks.
+    flattening it would cut a road through the port, and nothing could reach it in the air.
     """
     cls = tags["highway"].removesuffix("_link")
     if cls not in ROAD_WIDTH:

@@ -12,6 +12,22 @@ export function frame(ax: number, az: number, bx: number, bz: number): Frame {
   return { x: ax, z: az, tx: dx / length, tz: dz / length, nx: dz / length, nz: -dx / length, length }
 }
 
+const FIELD_STEP = 2, RISE_UNIT = 1 / 200 // metres between samples and per step, as in the pipeline
+const AFLOAT = -0.9 // metres; whatever is lower stands on the lake bed and stays there
+
+/** Metres a raster of `n` by `n` samples lifts the point u, v, which counts samples. */
+export function riseAt(rise: Uint8Array, n: number, u: number, v: number) {
+  const i = Math.min(n - 2, Math.max(0, Math.floor(u))), j = Math.min(n - 2, Math.max(0, Math.floor(v))), f = u - i, g = v - j, at = j * n + i
+  return ((rise[at] * (1 - f) + rise[at + 1] * f) * (1 - g) + (rise[at + n] * (1 - f) + rise[at + n + 1] * f) * g) * RISE_UNIT
+}
+
+/** Bend flat ground, and what stands on it, over the bridges of a tile. */
+export function bend(pos: Int16Array, q: number, rise: Uint8Array) {
+  const n = Math.sqrt(rise.length), half = (n - 1) / 2
+  for (let i = 0; i < pos.length; i += 4)
+    if (pos[i + 1] * q > AFLOAT) pos[i + 1] += Math.round(riseAt(rise, n, (pos[i] * q) / FIELD_STEP + half, (pos[i + 2] * q) / FIELD_STEP + half) / q)
+}
+
 const grow = <T extends Int16Array | Int8Array | Uint8Array | Uint16Array | Uint32Array>(a: T, size: number): T => {
   const next = new (a.constructor as new (n: number) => T)(size)
   next.set(a)
@@ -132,6 +148,9 @@ export class MeshBuilder {
       if (lid) this.triangle([[x, y1, z], [x + ax * r, y1, z + az * r], [x + bx * r, y1, z + bz * r]], [0, 1, 0])
     }
   }
+
+  /** Everything built so far. */
+  bend(rise: Uint8Array) { bend(this.pos.subarray(0, this.count * 4), this.q, rise) }
 
   get empty() { return this.indices === 0 }
 

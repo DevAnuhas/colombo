@@ -2,7 +2,7 @@
 export interface SceneData {
   /** x, z, species, scale in %, turn */
   trees: number[]
-  /** x, z, turn of the arm */
+  /** x, z, turn of the arm, centimetres a bridge lifts it */
   lamps: number[]
   /** x, z, turn towards the road, 1 when there is room for a shelter */
   stops: number[]

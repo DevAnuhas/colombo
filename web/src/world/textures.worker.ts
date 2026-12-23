@@ -128,10 +128,6 @@ const RECIPES: Record<Layer, Recipe> = {
     const [d, e, id] = worley(u, v, 48, 111), gap = 1 - step(0.02, 0.2, e - d), k = 0.62 + id * 0.55
     return { c: mul(mix([142, 128, 112], [104, 98, 92], id), k * (1 - gap * 0.6)), h: (1 - gap) * (0.5 + 0.5 * id) - d * 0.3, r: 0.95 }
   } },
-  brick: { relief: 7, at(u, v) {
-    const b = bond(u, v, 8, 26), joint = 1 - step(0.0016, 0.005, b.edge), face = fbm(u, v, 40, 121, 2), k = 0.72 + b.id * 0.3 + face * 0.14
-    return { c: mix([236 * k, 232 * k, 228 * k], [214, 206, 192], joint * 0.75), h: (1 - joint) * 0.8 + face * 0.2, r: 0.86 }
-  } },
 }
 
 self.onmessage = () => {

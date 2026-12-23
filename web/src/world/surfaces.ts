@@ -3,6 +3,7 @@
  * shape, paint and a class number; texture comes from the surface library, placed in world metres.
  */
 import { DataTexture, LinearFilter, MeshStandardMaterial, NoColorSpace, RGBAFormat, ShaderChunk, Vector3, type IUniform, type Material } from 'three'
+import { riseAt } from '../kit/MeshBuilder'
 import type { Manifest, MeshKind } from '../tiles/format'
 import { NOISE, NOISE_MAP } from './atmosphere'
 import { FACADE } from './facade.glsl'
@@ -17,6 +18,7 @@ export class Fields {
   readonly size: number
   readonly data: Uint8Array<ArrayBuffer>
   readonly texture: DataTexture
+  private readonly lifted: Uint8Array
   private readonly x0: number
   private readonly z0: number
 
@@ -24,6 +26,7 @@ export class Fields {
     this.size = (manifest.samples - 1) * manifest.grid.n + 1
     this.data = new Uint8Array(this.size * this.size * 4)
     for (let i = 0; i < this.data.length; i += 4) this.data[i] = this.data[i + 2] = 255 // no wall and no shore nearby
+    this.lifted = new Uint8Array(this.size * this.size)
     this.x0 = manifest.grid.x0
     this.z0 = manifest.grid.z0
     this.texture = new DataTexture(this.data, this.size, this.size, RGBAFormat)
@@ -36,15 +39,22 @@ export class Fields {
   get placement() { return new Vector3(this.x0 - FIELD_STEP / 2, this.z0 - FIELD_STEP / 2, 1 / (this.size * FIELD_STEP)) }
 
   /** Copy a tile in; returns a texture holding just that patch, for a partial upload. */
-  write(tx: number, tz: number, fields: Uint8Array<ArrayBuffer>) {
+  write(tx: number, tz: number, fields: Uint8Array<ArrayBuffer>, rise?: Uint8Array<ArrayBuffer>) {
     const n = this.manifest.samples, x = tx * (n - 1), y = tz * (n - 1)
     for (let row = 0; row < n; row++) this.data.set(fields.subarray(row * n * 4, (row + 1) * n * 4), ((y + row) * this.size + x) * 4)
+    if (rise) for (let row = 0; row < n; row++) this.lifted.set(rise.subarray(row * n, (row + 1) * n), (y + row) * this.size + x)
     const patch = new DataTexture(fields, n, n, RGBAFormat)
     patch.needsUpdate = true
     return { patch, x, y }
   }
 
-  /** Height of the ground: the pavement stands 12 cm above the carriageway, with the kerb rounded off for the wheels. */
+  /** How far a bridge, or the bank leading up to it, lifts the street here. */
+  rise(x: number, z: number) {
+    const u = (x - this.x0) / FIELD_STEP, v = (z - this.z0) / FIELD_STEP
+    return u < 0 || v < 0 || u > this.size - 1 || v > this.size - 1 ? 0 : riseAt(this.lifted, this.size, u, v)
+  }
+
+  /** Height above the street: the pavement stands 12 cm above the carriageway, with the kerb rounded off for the wheels. */
   height(x: number, z: number) {
     const u = (x - this.x0) / FIELD_STEP, v = (z - this.z0) / FIELD_STEP, i = Math.floor(u), j = Math.floor(v)
     if (i < 0 || j < 0 || i >= this.size - 1 || j >= this.size - 1) return 0

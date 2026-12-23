@@ -8,6 +8,8 @@
 //   meshes   ground, water and lane paint: pos i16 x4 (w unused), col u8 x4 (a = ground class), idx; all of it faces up
 //   lines    i16 x2 (delta): kerb, rails and one list per kind of shoreline; `n` holds the points per line
 //   fields   u8 x4 per sample, as horizontal deltas in separate planes: see 05_roads_water.py
+//   rise     u8 per sample, likewise: how far bridge decks lift the ground, in tiles that have one. Everything else is
+//            stored as if flat and bent by the app. The `deck` mesh is the underside of those decks, for the same worker
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
@@ -21,12 +23,12 @@ const read = (name) => JSON.parse(readFileSync(`${root}data/work/${name}.json`))
 const { buildings, heroes, ...stats } = read('buildings')
 const ground = read('ground')
 const outskirts = read('outskirts')
-const fields = readFileSync(`${root}data/work/fields.bin`)
+const fields = readFileSync(`${root}data/work/fields.bin`), rise = readFileSync(`${root}data/work/rise.bin`)
 
 const TILE = 250, GRID_X0 = -780, GRID_Z0 = -1665, GRID_N = 12
 const MAGIC = 0x32544c43 // "CLT2"
 const Q = 0.02 // 2 cm steps, +-655 m reach
-const WATER_Y = -1, BED_Y = -2.5, KERB = 0.12
+const WATER_Y = -1, BED_Y = -2.5, KERB = 0.12, SOFFIT_Y = -0.55
 // Tall buildings are drawn from base.bin only, so the skyline survives when its tiles are not loaded.
 const TALL = 45
 
@@ -38,19 +40,24 @@ const MARK = 20
 
 class Mesh {
   constructor(ox, oz, q = Q) {
-    Object.assign(this, { ox, oz, q, pos: [], col: [], idx: [] })
+    Object.assign(this, { ox, oz, q, pos: [], col: [], idx: [], known: new Map() })
   }
   // Flat polygon with holes at height y, facing up.
   cap(rings, y, kind) {
     const { flat, triangles } = triangulate(rings)
-    const first = this.pos.length / 4
+    const at = []
     for (let i = 0; i < flat.length; i += 2) {
       const p = [flat[i] - this.ox, y, flat[i + 1] - this.oz].map((v) => Math.round(v / this.q))
       if (p.some((v) => Math.abs(v) > 32767)) throw new Error(`vertex out of quantisation range at ${flat[i]},${flat[i + 1]}`)
-      this.pos.push(...p, 0)
-      this.col.push(255, 255, 255, kind)
+      const key = `${p},${kind}`
+      if (!this.known.has(key)) {
+        this.known.set(key, this.pos.length / 4)
+        this.pos.push(...p, 0)
+        this.col.push(255, 255, 255, kind)
+      }
+      at.push(this.known.get(key))
     }
-    for (const t of triangles) this.idx.push(first + t)
+    for (const t of triangles) this.idx.push(at[t])
   }
 }
 
@@ -127,6 +134,12 @@ function encodeFields(index) {
   return a
 }
 
+/** Bridge heights of one tile, or nothing where it is flat. */
+function encodeRise(index) {
+  const n = ground.samples, plane = rise.subarray(index * n * n, (index + 1) * n * n)
+  return plane.some((v) => v) ? Uint8Array.from(plane, (v, i) => v - (i % n ? plane[i - 1] : 0)) : undefined
+}
+
 function pack(file, ox, oz, { solids, meshes, lines = {}, field }) {
   const chunks = [], header = { o: [ox, oz], meshes: {}, lines: {} }
   let at = 0
@@ -152,7 +165,11 @@ function pack(file, ox, oz, { solids, meshes, lines = {}, field }) {
     const xy = polylines.flat().flatMap(([x, z]) => [Math.round((x - ox) / Q), Math.round((z - oz) / Q)])
     header.lines[name] = { n: polylines.map((l) => l.length), xy: push(planes(delta(xy, 2))) }
   }
-  if (field !== undefined) header.fields = push(encodeFields(field))
+  if (field !== undefined) {
+    header.fields = push(encodeFields(field))
+    const bridges = encodeRise(field)
+    if (bridges) header.rise = push(bridges)
+  }
   const json = new TextEncoder().encode(JSON.stringify(header))
   const start = (8 + json.length + 3) & ~3
   const raw = new Uint8Array(start + at)
@@ -194,17 +211,18 @@ for (const b of buildings) {
 }
 
 const tiles = []
-ground.tiles.forEach(({ tx, tz, surface, shore, kerb, rails, marks }, index) => {
+ground.tiles.forEach(({ tx, tz, surface, deck, shore, kerb, rails, marks }, index) => {
   const ox = GRID_X0 + (tx + 0.5) * TILE, oz = GRID_Z0 + (tz + 0.5) * TILE
-  const meshes = { ground: new Mesh(ox, oz), water: new Mesh(ox, oz), marks: new Mesh(ox, oz) }
+  const meshes = { ground: new Mesh(ox, oz), water: new Mesh(ox, oz), marks: new Mesh(ox, oz), deck: new Mesh(ox, oz) }
   for (const [name, polys] of Object.entries(surface))
     for (const rings of polys) {
       if (name in WATER) meshes.water.cap(rings, WATER_Y, WATER[name])
       else meshes.ground.cap(rings, LOW.has(name) ? 0 : KERB, GROUND[name])
     }
-  for (const [x0, z0, x1, z1, w] of marks) {
+  for (const rings of deck) meshes.deck.cap(rings, SOFFIT_Y, 0)
+  for (const [x0, z0, x1, z1, w, y] of marks) {
     const l = Math.hypot(x1 - x0, z1 - z0), nx = ((z1 - z0) / l) * (w / 2), nz = (-(x1 - x0) / l) * (w / 2)
-    meshes.marks.cap([[[x0 + nx, z0 + nz], [x1 + nx, z1 + nz], [x1 - nx, z1 - nz], [x0 - nx, z0 - nz]]], 0.02, MARK)
+    meshes.marks.cap([[[x0 + nx, z0 + nz], [x1 + nx, z1 + nz], [x1 - nx, z1 - nz], [x0 - nx, z0 - nz]]], y, MARK)
   }
   const list = cells.get(`${tx}_${tz}`) ?? []
   const id = `t_${tx}_${tz}`

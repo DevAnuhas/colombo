@@ -75,7 +75,7 @@ export class Traffic {
   /** When the street last filled up from empty. */
   private opened = 0
 
-  constructor(scene: Scene, { roads }: SceneData, private readonly collision: Collision, seed = 4) {
+  constructor(scene: Scene, { roads }: SceneData, private readonly collision: Collision, private readonly rise: (x: number, z: number) => number = () => 0, seed = 4) {
     this.random = random(seed)
     this.edges = roads.map(([a, b, oneway, rank, width, ...flat]) => {
       const pts = Float32Array.from(flat, (v) => v / 10), at = new Float32Array(pts.length / 2)
@@ -138,7 +138,10 @@ export class Traffic {
     const matrix = new Float32Array(16), nothing = new Float32Array(16), circles: number[] = []
     for (const car of this.cars) {
       const { kind, x, z } = car
-      if (car.live) place(matrix, 0, x, 0, z, car.heading)
+      if (car.live) {
+        const dx = Math.sin(car.heading) * kind.long * 0.6, dz = -Math.cos(car.heading) * kind.long * 0.6, front = this.rise(x + dx, z + dz), back = this.rise(x - dx, z - dz)
+        place(matrix, 0, x, (front + back) / 2, z, car.heading, 1, 1, Math.atan2(front - back, kind.long * 1.2))
+      }
       const close = car.live && Math.hypot(x - camera.position.x, z - camera.position.z) < 35
       this.meshes[this.fleet.indexOf(kind)].forEach((mesh, part) => (mesh.instanceMatrix.array as Float32Array).set(car.live && part !== (close ? 1 : 0) ? matrix : nothing, car.index * 16))
       if (!car.live || Math.hypot(x - player.x, z - player.z) > 14) continue

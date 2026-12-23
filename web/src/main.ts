@@ -3,7 +3,7 @@ import { placeNear, placesOf } from './places'
 import { QUALITY } from './quality'
 import { Collision, type Obstacle } from './ride/Collision'
 import { createInput } from './ride/input'
-import { createTukTuk } from './ride/tuktuk'
+import { createTukTuk, type Ground } from './ride/tuktuk'
 import { Vehicle } from './ride/Vehicle'
 import { furnish } from './street/props'
 import { loadScene } from './street/scene'
@@ -29,8 +29,8 @@ const hud = createHud(overlay)
 async function start() {
   const tilesUrl = new URL('tiles/', document.baseURI).href
   const response = await fetch(`${tilesUrl}manifest.json`)
-  // Vite answers unknown paths with index.html, so a missing build shows up as the wrong type, not a 404.
-  if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error('No tiles found. Run "pnpm tiles" first.')
+  // Vite answers unknown paths with index.html, so a missing file shows up as the wrong type, not a 404.
+  if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error(`Map data did not load (${response.status}).`)
   const manifest = (await response.json()) as Manifest
 
   installHaze() // patches shader source, so it goes before anything compiles
@@ -55,12 +55,12 @@ async function start() {
   addHeroes(scene, manifest)
   const plants = plantTrees(scene, street, collision)
   const scatters = [...plants.scatters, ...furnish(scene, street, collision)]
-  const traffic = new Traffic(scene, street, collision)
+  const traffic = new Traffic(scene, street, collision, (x, z) => fields.rise(x, z))
 
   const { x0, z0, n } = manifest.grid, span = n * manifest.tileSize, edge = 6
   const vehicle = new Vehicle(collision, { x0: x0 + edge, z0: z0 + edge, x1: x0 + span - edge, z1: z0 + span - edge })
   const tuktuk = createTukTuk()
-  const ground = (x: number, z: number) => fields.height(x, z)
+  const ground: Ground = { rise: (x, z) => fields.rise(x, z), height: (x, z) => fields.height(x, z) }
   scene.add(tuktuk.root)
 
   let yaw = 0 // the camera's heading, which trails the vehicle's
@@ -130,8 +130,10 @@ async function start() {
     const bx = -Math.sin(yaw) * distance, bz = Math.cos(yaw) * distance
     const free = Math.max(0.3, collision.clear(vehicle.x, vehicle.z, vehicle.x + bx, vehicle.z + bz) - 0.08)
     reach = free < reach ? free : reach + (free - reach) * Math.min(1, dt * 3)
-    camera.position.set(vehicle.x + bx * reach, 2.6 + (1 - reach) * 1.2, vehicle.z + bz * reach)
-    camera.lookAt(target.set(vehicle.x + Math.sin(yaw) * 5, 1.75, vehicle.z - Math.cos(yaw) * 5))
+    const here = ground.rise(vehicle.x, vehicle.z)
+    camera.position.set(vehicle.x + bx * reach, here + 2.6 + (1 - reach) * 1.2, vehicle.z + bz * reach)
+    target.set(vehicle.x + Math.sin(yaw) * 5, 0, vehicle.z - Math.cos(yaw) * 5)
+    camera.lookAt(target.setY(1.75 + (here + ground.rise(target.x, target.z)) / 2))
   }
 
   let last = performance.now(), owed = 0, looked = 0
@@ -167,7 +169,7 @@ async function start() {
 
   if (new URLSearchParams(location.search).get('test') === '1') {
     window.sim = {
-      get position() { return { x: vehicle.x, y: 0, z: vehicle.z } },
+      get position() { return { x: vehicle.x, y: ground.rise(vehicle.x, vehicle.z) + ground.height(vehicle.x, vehicle.z), z: vehicle.z } },
       get speed() { return vehicle.speed },
       get heading() { return vehicle.heading },
       get collisions() { return vehicle.collisions },

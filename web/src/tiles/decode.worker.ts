@@ -2,13 +2,13 @@
 import { inflateSync } from 'fflate'
 import { MeshoptDecoder } from 'meshoptimizer/decoder'
 import { relief, shell, type Solid } from '../kit/buildings'
-import { edges } from '../kit/edges'
-import { MeshBuilder, sphereOf } from '../kit/MeshBuilder'
+import { decks, edges } from '../kit/edges'
+import { bend, MeshBuilder, sphereOf } from '../kit/MeshBuilder'
 import type { DecodedMesh, DecodedTile, DecodeReply, DecodeRequest, MeshKind } from './format'
 
 const MAGIC = 0x32544c43
 const LINE_UNIT = 0.02
-const SHORES = ['beach', 'bridge', 'quay', 'seawall', 'lake']
+const SHORES = ['beach', 'quay', 'seawall', 'lake', 'parapet', 'guard'] // the bank below a deck is no obstacle
 
 type Ref = [offset: number, length: number]
 interface MeshHeader { count: number; indices: number; wide: boolean; q: number; pos: Ref; col: Ref; idx: Ref }
@@ -16,11 +16,12 @@ interface SolidsHeader { count: number; q: number; rings: Ref; sizes: Ref; xz: R
 interface Header {
   o: [number, number]
   solids?: SolidsHeader
-  meshes: Partial<Record<MeshKind, MeshHeader>>
+  meshes: Partial<Record<MeshKind | 'deck', MeshHeader>>
   lines: Partial<Record<string, { n: number[]; xy: Ref }>>
   fields?: Ref
+  rise?: Ref
 }
-interface Parts { solids: Solid[]; lines: Partial<Record<string, Float64Array[]>>; q: number }
+interface Parts { solids: Solid[]; lines: Partial<Record<string, Float64Array[]>>; rise?: Uint8Array<ArrayBuffer> }
 
 /** Footprints of the loaded tiles, kept so close-up detail can be built when the player comes near. */
 const parts = new Map<string, Parts>()
@@ -86,11 +87,22 @@ function decode(id: string, raw: Uint8Array): DecodedTile {
     let from = 0
     lines[name] = line!.n.map((n) => Float64Array.from(xy.subarray(from * 2, (from += n) * 2), (v) => v * LINE_UNIT))
   }
-  const q = header.solids?.q ?? LINE_UNIT
-  const close = id.startsWith('t_') // a tile to drive in, not backdrop
-  if (close) parts.set(id, { solids, lines, q })
+  /** Bytes stored as differences along each row, one plane per channel. */
+  const raster = (ref: Ref, channels: number) => {
+    const packed = at(ref), size = packed.length / channels, n = Math.sqrt(size), out = new Uint8Array(packed.length)
+    for (let k = 0; k < channels; k++) for (let i = 0, v = 0; i < size; i++) out[i * channels + k] = v = (i % n ? v : 0) + packed[k * size + i]
+    return out
+  }
+  const fields = header.fields && raster(header.fields, 4), rise = header.rise && raster(header.rise, 1)
+  const { deck, ...surfaces } = header.meshes, flat = Object.entries(surfaces).map(([k, m]) => [k, mesh(m)] as const)
+  if (rise) for (const [kind, { pos, scale }] of flat) if (kind !== 'water') bend(pos, scale, rise)
 
-  const shells = new MeshBuilder(q)
+  const close = id.startsWith('t_') // a tile to drive in, not backdrop
+  if (close) parts.set(id, { solids, lines, rise: rise?.slice() }) // the original goes to the main thread
+
+  const shells = new MeshBuilder(header.solids?.q ?? LINE_UNIT)
+  decks(shells, lines, deck && mesh(deck))
+  if (rise) shells.bend(rise)
   for (const s of solids) shell(shells, s)
   // Towers carry their own ledges and fins at any distance; there are fewer than a hundred of them.
   if (id === 'base') for (const s of solids) relief(shells, s)
@@ -106,19 +118,13 @@ function decode(id: string, raw: Uint8Array): DecodedTile {
   if (close) for (const s of solids) if (s.base < 2) for (const r of s.rings) segments(walls, r, true)
   for (const name of SHORES) for (const line of lines[name] ?? []) segments(shore, line, false)
 
-  let fields: Uint8Array<ArrayBuffer> | undefined
-  if (header.fields) {
-    const packed = at(header.fields), size = packed.length / 4, n = Math.sqrt(size)
-    fields = new Uint8Array(packed.length)
-    for (let k = 0; k < 4; k++) for (let i = 0, v = 0; i < size; i++) fields[i * 4 + k] = v = (i % n ? v : 0) + packed[k * size + i]
-  }
   return {
     origin: header.o,
     meshes: {
-      ...Object.fromEntries(Object.entries(header.meshes).map(([k, m]) => [k, mesh(m)])),
+      ...Object.fromEntries(flat),
       ...(!shells.empty && { buildings: shells.finish() }),
     },
-    walls: Float32Array.from(walls), shore: Float32Array.from(shore), fields,
+    walls: Float32Array.from(walls), shore: Float32Array.from(shore), fields, rise,
   }
 }
 
@@ -126,8 +132,9 @@ function detail(id: string): DecodedMesh | null {
   const p = parts.get(id)
   if (!p) return null
   const m = new MeshBuilder(LINE_UNIT)
-  for (const s of p.solids) relief(m, s)
   edges(m, p.lines)
+  if (p.rise) m.bend(p.rise)
+  for (const s of p.solids) relief(m, s)
   return m.empty ? null : m.finish()
 }
 
@@ -146,7 +153,7 @@ self.onmessage = async ({ data }: MessageEvent<DecodeRequest>) => {
     if (!response.ok) throw new Error(`${response.status} for ${data.url}`)
     const [packed] = await Promise.all([response.arrayBuffer(), MeshoptDecoder.ready])
     const tile = decode(id, inflateSync(new Uint8Array(packed)))
-    reply({ id, tile }, [...Object.values(tile.meshes).flatMap(buffersOf), tile.walls.buffer, tile.shore.buffer, ...(tile.fields ? [tile.fields.buffer] : [])])
+    reply({ id, tile }, [...Object.values(tile.meshes).flatMap(buffersOf), tile.walls.buffer, tile.shore.buffer, ...[tile.fields, tile.rise].flatMap((a) => (a ? [a.buffer] : []))])
   } catch (error) {
     reply({ id, error: String(error) })
   }

@@ -8,5 +8,10 @@
     "note": "Three pavilions on platforms over Beira Lake, modelled in web/src/world/heroes.ts.",
     "at": "w1348845602",
     "replaces": ["w1348845597", "w1348845598", "w1348845600", "w1348845602", "w1465813469"]
+  },
+  "red_mosque": {
+    "note": "Jami Ul-Alfar in Pettah, modelled on this footprint in web/src/world/redMosque.ts. The other id is its light well.",
+    "at": "r20279441",
+    "replaces": ["r20279441", "w1484694885"]
   }
 }

@@ -88,7 +88,7 @@ void facade(int style, bool street) {
   vec2 wuv = vec2(u + seed * 0.7, y);
   float layer = style == S_SHED ? L_SHEET : style == S_RIBBON || style == S_BALCONY ? L_CONCRETE : L_PLASTER;
   Tex skin = tex(layer, wuv / (style == S_SHED ? 2.0 : 4.0));
-  gAlbedo = vTint * skin.c * 1.12;
+  gAlbedo = vTint * skin.c * 1.12 * skin.ao;
   gRough = skin.r;
   gNormal = normalize(N + (T * skin.n.x + vec3(0.0, skin.n.y, 0.0)) * 0.6);
   if (style == S_SHED && y < 1.1) gAlbedo = vec3(0.42, 0.40, 0.36);
@@ -186,6 +186,15 @@ void facade(int style, bool street) {
           glow = mix(vec3(0.035, 0.036, 0.034), inside, detail) * (1.0 - fresnel);
           if (kind == 2) { metal = 0.1; glow *= 1.25; }
         }
+        if (kind == 1) {
+          Tex glass = tex(L_GLASS, vec2(u, y) / 16.0);
+          albedo *= (0.89 + glass.c * 0.65) * glass.ao;
+          normal = normalize(normal + (T * glass.n.x + vec3(0.0, glass.n.y, 0.0)) * 0.085);
+          rough = mix(rough, glass.r, 0.15);
+        }
+        float occupied = step(id, kind == 2 ? 0.91 : 0.34);
+        vec3 lamp = mix(vec3(0.35, 0.60, 1.0), vec3(1.0, 0.53, 0.21), step(0.28, curtain));
+        glow = mix(glow, (inside * 0.70 + lamp * (0.14 + id * 0.89)) * occupied * (1.0 - spandrel), night);
         bar *= detail;
         albedo = mix(albedo, frameColor, bar); metal *= 1.0 - bar; rough = mix(rough, 0.5, bar); glow *= 1.0 - bar;
         normal = normalize(mix(normal, N, bar));
@@ -229,7 +238,7 @@ void skin(int code) {
     float n = vTrait.x;
     vec2 s = clamp(at / 10.0, 0.004, 0.996);
     gAlbedo = texture2D(tSigns, (vec2(mod(n, 4.0), ${(SIGNS.down - 1).toFixed(1)} - floor(n / 4.0)) + s) / vec2(4.0, ${SIGNS.down.toFixed(1)})).rgb * 0.92;
-    gRough = 0.42; gSpec = 0.5; gNormal = N; gGlow = gAlbedo * 0.05;
+    gRough = 0.42; gSpec = 0.5; gNormal = N; gGlow = gAlbedo * (0.05 + night * 1.3);
     return;
   }
   if (code == K_AWNING) {
@@ -244,7 +253,7 @@ void skin(int code) {
     t = tex(L_CONCRETE, vec2(at.x, at.y) / 2.0);
     float worn = smoothstep(0.35, 0.7, fbm(vWorld.xz * 2.2));
     gAlbedo = mix(vec3(0.42, 0.40, 0.36), mix(vec3(0.035), vec3(0.74, 0.72, 0.66), stripe), painted * (0.86 - 0.45 * worn)) * t.c * 1.15;
-    gRough = 0.85; gNormal = normalize(N + vec3(t.n.x, 0.0, t.n.y) * 0.4); gAO = N.y > 0.5 ? 1.0 : 0.6;
+    gRough = t.r; gNormal = normalize(N + vec3(t.n.x, 0.0, t.n.y) * 0.4); gAO = t.ao * (N.y > 0.5 ? 1.0 : 0.6);
     return;
   }
   if (code == K_WETSAND) {

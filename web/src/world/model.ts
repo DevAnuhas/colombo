@@ -170,9 +170,15 @@ export function modelMaterial(brake: IUniform<number> = { value: 0 }, doubleSide
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vFinish.x;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFinish.y;')
       .replace('#include <emissivemap_fragment>', /* glsl */ `
-        if (lamp == 1) totalEmissiveRadiance += vec3(1.0, 0.86, 0.62) * 0.9;
-        if (lamp == 2) totalEmissiveRadiance += vec3(1.0, 0.045, 0.02) * (0.45 + 3.4 * uBrake);
-        if (lamp == 3) totalEmissiveRadiance += vTone * 0.35;`)
+        if (lamp == 1) totalEmissiveRadiance += vec3(1.0, 0.86, 0.62) * (0.32 + night * 7.0);
+        if (lamp == 2) totalEmissiveRadiance += vec3(1.0, 0.045, 0.02) * (0.30 + 1.5 * night + 7.0 * uBrake);
+        if (lamp == 3) totalEmissiveRadiance += vTone * (0.15 + night * 0.2);
+        totalEmissiveRadiance += diffuseColor.rgb * (0.115 * night);
+        if (lamp == 7 && vLocal.y > 24.0) {
+          vec3 leds = vLocal.y < 204.0 ? vec3(0.015, 0.92, 0.42) :
+            vLocal.y < 265.0 ? mix(vec3(4.6, 0.04, 1.4), vec3(3.5, 1.8, 0.4), smoothstep(230.0, 266.0, vLocal.y)) : vec3(1.7, 0.3, 0.52);
+          totalEmissiveRadiance += leds * night * (0.16 + vTone.r * 0.39);
+        }`)
       .replace('#include <aomap_fragment>', 'float low = mix(0.42, 1.0, smoothstep(0.0, 0.9, vLocal.y));\nreflectedLight.indirectDiffuse *= low;\nreflectedLight.indirectSpecular *= low * 0.9;')
   }
   material.customProgramCacheKey = () => 'model'
@@ -186,7 +192,7 @@ export function contactShade() {
     vertexShader: /* glsl */ `
       varying vec2 vAt;
       void main() {
-        vAt = position.xz;
+        vAt = uv * 2.0 - 1.0;
         vec4 p = vec4(position, 1.0);
         #ifdef USE_INSTANCING
           p = instanceMatrix * p;

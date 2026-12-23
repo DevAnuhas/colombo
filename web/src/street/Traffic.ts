@@ -4,6 +4,7 @@
  * piece, up to where the tail clears it, so nobody stops in the middle and blocks the others.
  */
 import { Color, Frustum, InstancedMesh, Matrix4, Sphere, Vector3, type PerspectiveCamera, type Scene } from 'three'
+import { handling, type Kind as VehicleKind } from '../game/Handling'
 import type { Collision } from '../ride/Collision'
 import { contactShade, modelMaterial } from '../world/model'
 import { random } from '../world/plants'
@@ -26,7 +27,7 @@ const BERTH = 5 // metres between a waiting vehicle and the player, enough to sw
 const CELL = 4
 const FEWEST = 44 // vehicles that stay on the road however bad the jam
 
-export interface Player { x: number; z: number; heading: number; speed: number }
+export interface Player { x: number; z: number; heading: number; speed: number; kind?: VehicleKind }
 interface Edge { a: number; b: number; oneway: boolean; ring: boolean; rank: number; half: number; pts: Float32Array; at: Float32Array; length: number; inset: [number, number]
   /** Usable width either side of the centreline, looking from a to b. Less than `half` where another carriageway overlaps. */
   left: number; right: number
@@ -36,8 +37,10 @@ interface Way { edge: Edge; forward: boolean }
 interface Disc { x: number; z: number; r: number; car: Car; pose: number; cell: number }
 /** Stretch of path through a junction: enter at `from` only when everything up to `to` is free. */
 interface Crossing { from: number; to: number; /** Where the lane before it ends, and which way that was. */ cut: number; way: Way; into: Way }
+const names: VehicleKind[] = ['tuktuk', 'ctb-bus', 'sedan', 'van']
 interface Car {
   kind: Kind; index: number; live: boolean
+  tint: Color
   lane: number; way: Way
   /** The path: points, speed limits and how far left and right of it there is road. Index 0 is path point `first`. */
   first: number; px: number[]; pz: number[]; top: number[]; left: number[]; right: number[]
@@ -61,6 +64,9 @@ export class Traffic {
   private readonly edges: Edge[]
   private readonly exits = new Map<number, Way[]>()
   private readonly cars: Car[] = []
+  /** Parked cars and responding patrols also occupy lane space. */
+  obstacles: Player[] = []
+  readonly detailed = new Set<number>()
   private readonly fleet = createFleet()
   private readonly meshes: InstancedMesh[][]
   /** Ways a kind can take without ever running out of road, and places along them. */
@@ -106,15 +112,26 @@ export class Traffic {
       }
       parts[0].castShadow = parts[1].castShadow = true
       for (let index = 0; index < kind.count; index++) {
-        for (const body of parts.slice(0, 2)) body.setColorAt(index, new Color(kind.colors[(index * 3 + k) % kind.colors.length]))
-        this.cars.push({ kind, index, live: false, held: [], body: [] } as unknown as Car)
+        const tint = new Color(kind.colors[(index * 3 + k) % kind.colors.length])
+        this.cars.push({ kind, index, tint, live: false, held: [], body: [] } as unknown as Car)
       }
       return parts
     })
   }
 
   /** Where everybody is right now. */
-  get positions() { return this.cars.flatMap(({ live, x, z, heading, speed, kind: { long, wide } }, id) => (live ? [{ id, x, z, heading, speed, long, wide }] : [])) }
+  get positions() {
+    return this.cars.flatMap(({ live, x, z, heading, speed, kind, index }, id) => {
+      if (!live) return []
+      const k = this.fleet.indexOf(kind)
+      return [{ id, x, z, heading, speed, kind: names[k], color: kind.colors[(index * 3 + k) % kind.colors.length], long: kind.long, wide: kind.wide }]
+    })
+  }
+
+  claimVehicle(id: number) {
+    const car = this.cars[id]
+    if (car.live) this.retire(car)
+  }
 
   update(dt: number, player: Player, camera: PerspectiveCamera) {
     this.frustum.setFromProjectionMatrix(this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
@@ -135,20 +152,37 @@ export class Traffic {
   }
 
   private draw(player: Player, camera: PerspectiveCamera) {
-    const matrix = new Float32Array(16), nothing = new Float32Array(16), circles: number[] = []
-    for (const car of this.cars) {
+    const matrix = new Float32Array(16), circles: number[] = []
+    // Pack the two levels separately. A zero matrix still costs the GPU every
+    // vertex of the unused high-detail model, including in both shadow passes.
+    for (const parts of this.meshes) for (const mesh of parts) mesh.count = 0
+    for (const [id, car] of this.cars.entries()) {
+      if (!car.live) continue
       const { kind, x, z } = car
-      if (car.live) {
+      const distance = Math.hypot(x - camera.position.x, z - camera.position.z)
+      this.sphere.center.set(x, this.rise(x, z) + 1, z)
+      if (!this.detailed.has(id) && (distance < 60 || this.frustum.intersectsSphere(this.sphere))) {
         const dx = Math.sin(car.heading) * kind.long * 0.6, dz = -Math.cos(car.heading) * kind.long * 0.6, front = this.rise(x + dx, z + dz), back = this.rise(x - dx, z - dz)
         place(matrix, 0, x, (front + back) / 2, z, car.heading, 1, 1, Math.atan2(front - back, kind.long * 1.2))
+        const parts = this.meshes[this.fleet.indexOf(kind)]
+        const body = parts[distance < 35 ? 0 : 1]
+        body.setColorAt(body.count, car.tint)
+        for (const mesh of parts) {
+          if (mesh !== body && (mesh === parts[0] || mesh === parts[1])) continue
+          const instances = mesh.instanceMatrix.array as Float32Array
+          instances.set(matrix, mesh.count++ * 16)
+        }
       }
-      const close = car.live && Math.hypot(x - camera.position.x, z - camera.position.z) < 35
-      this.meshes[this.fleet.indexOf(kind)].forEach((mesh, part) => (mesh.instanceMatrix.array as Float32Array).set(car.live && part !== (close ? 1 : 0) ? matrix : nothing, car.index * 16))
-      if (!car.live || Math.hypot(x - player.x, z - player.z) > 14) continue
+      if (Math.hypot(x - player.x, z - player.z) > 14) continue
       const n = Math.max(2, Math.round(kind.long / kind.wide)), reach = kind.long - kind.wide
       for (let i = 0; i < n; i++) { const u = ((i / (n - 1)) * 2 - 1) * reach; circles.push(x + Math.sin(car.heading) * u, z - Math.cos(car.heading) * u, kind.wide) }
     }
-    for (const mesh of this.meshes.flat()) mesh.instanceMatrix.needsUpdate = true
+    for (const parts of this.meshes) for (const mesh of parts) {
+      mesh.visible = mesh.count > 0
+      if (!mesh.visible) continue
+      mesh.instanceMatrix.needsUpdate = true
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    }
     this.collision.movers = circles
   }
 
@@ -290,7 +324,15 @@ export class Traffic {
     const score = (w: Way) => {
       const [nx, nz] = this.bearing(w, true), { pts } = w.edge, i = w.forward ? 0 : pts.length - 2, x = pts[i] + nx * 14, z = pts[i + 1] + nz * 14
       const queue = this.cars.filter((o) => o.live && o !== car && o.speed < 2 && Math.hypot(o.x - x, o.z - z) < 20).length
-      return nx * dx + nz * dz + w.edge.rank * 0.3 + this.random() * 1.6 - queue * 0.5 - (w.edge === car.avoid ? 9 : 0) // nobody drives into a jam they can see
+      // A queue on the exits must not make another lap of the roundabout
+      // the best route forever. Check the planned lane for an earlier visit.
+      let loop = false
+      if (way.edge.ring && w.edge.ring) {
+        for (let j = px.length - 20; j >= 0; j -= 3) {
+          if (Math.hypot(px[j] - pts[i], pz[j] - pts[i + 1]) < 4) { loop = true; break }
+        }
+      }
+      return nx * dx + nz * dz + w.edge.rank * 0.3 + this.random() * 1.6 - queue * 0.5 - (w.edge === car.avoid ? 9 : 0) - (loop ? 25 : 0)
     }
     const next = this.onward(kind, way).filter((w) => open.has(this.key(w))).map((w) => ({ w, s: score(w) })).reduce((a, b) => (b.s > a.s ? b : a)).w
     const { edge } = next, node = next.forward ? edge.a : edge.b, off = this.offset(next, car.lane, kind.wide), i0 = edge.inset[next.forward ? 0 : 1], i1 = edge.inset[next.forward ? 1 : 0]
@@ -468,11 +510,13 @@ export class Traffic {
   /** The last path point up to `to` where the vehicle is still clear of the player, or Infinity. */
   private playerAhead(car: Car, player: Player, to: number, tight: boolean) {
     if (Math.hypot(player.x - car.x, player.z - car.z) > 60) return Infinity
-    const dx = Math.sin(player.heading), dz = -Math.cos(player.heading), along = Math.cos(player.heading - car.heading), r = car.kind.wide + (tight ? 0.85 : 0.95)
-    const zone = [player.x + dx * 0.65, player.z + dz * 0.65, player.x - dx * 0.65, player.z - dz * 0.65]
+    const { span,radius } = handling[player.kind ?? 'tuktuk']
+    const dx = Math.sin(player.heading), dz = -Math.cos(player.heading), along = Math.cos(player.heading - car.heading), r = car.kind.wide + radius + (tight ? 0.1 : 0.2)
+    const zone = [player.x + dx * span, player.z + dz * span, player.x - dx * span, player.z - dz * span]
+    for (let offset = -span+1.5; offset<span; offset+=1.5) zone.push(player.x+dx*offset,player.z+dz*offset)
     if (along > 0.5 && !tight) for (let d = 1.6; d <= CAMERA_ROOM; d += 1.2) zone.push(player.x - dx * d, player.z - dz * d)
     // Give way to a player who is about to cross.
-    if (along < 0.5 && Math.abs(player.speed) > 1) for (let d = 1; d < player.speed * 1.3; d += 1.3) zone.push(player.x + dx * (0.65 + d), player.z + dz * (0.65 + d))
+    if (along < 0.5 && Math.abs(player.speed) > 1) for (let d = 1; d < player.speed * 1.3; d += 1.3) zone.push(player.x + dx * (span + d), player.z + dz * (span + d))
     for (let s = Math.floor(car.at) + 1; s <= to; s++) {
       const body = this.cover(car, s, false)
       for (let i = 0; i < zone.length; i += 2) for (let j = 0; j < body.length; j += 2) if ((zone[i] - body[j]) ** 2 + (zone[i + 1] - body[j + 1]) ** 2 < r * r) return s - 1
@@ -536,7 +580,9 @@ export class Traffic {
     this.plan(car)
     if (car.passing >= 0 && car.at >= car.passing) car.passing = -1
     const passing = car.passing >= 0, berth = passing ? 0 : (BERTH + (car.kind.long > 3 ? 4 : 0)) / STEP, junction = car.crossings[0]
-    const block = this.playerAhead(car, player, Math.max(car.end + berth, junction && junction.from < car.at + 45 ? junction.to : 0), passing)
+    const look = Math.max(car.end + berth, junction && junction.from < car.at + 45 ? junction.to : 0)
+    let block = this.playerAhead(car, player, look, passing)
+    for (const other of this.obstacles) block = Math.min(block, this.playerAhead(car, other, look, true))
     this.advance(car, block)
     const wall = block - berth, stop = Math.max(car.at, Math.min(car.end, wall))
     let limit = Math.sqrt(2 * BRAKE * Math.max(0, (stop - car.at) * STEP - 0.3))
@@ -562,7 +608,9 @@ export class Traffic {
       car.retry = this.now + 0.25
       this.overtake(car, player)
     }
-    if (car.idle > 4 && !this.visible(car)) this.retire(car) // jams clear up behind your back
+    // Also free abandoned queues past the visible spawn range. A distant
+    // junction can still lie in the frustum even when buildings hide it.
+    if (car.idle > 4 && (!this.visible(car) || (car.idle > 15 && Math.hypot(car.x - player.x, car.z - player.z) > SHY))) this.retire(car)
     else if ((car.behind > 3 ? !car.claim.length : car.idle > 12) && this.now > car.fickle) { car.fickle = this.now + (car.claim.length ? 20 : 4); this.replan(car) }
   }
 }

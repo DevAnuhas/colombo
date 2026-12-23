@@ -86,7 +86,11 @@ function lotusTower() {
   mast(322.8, 341, 1.5, WHITE, 8)
   mast(341, 356, 0.75, { color: '#c4402c', rough: 0.5 })
   for (const y of [292, 307, 322.8, 341]) drum([[y - 0.3, 2.3], [y + 0.3, 2.3]], WHITE, 16)
-  return m.build()
+  const tower = m.build()
+  // Only the tower receives the programmable light display (modelMaterial).
+  const finish = tower.attributes.finish
+  for (let i = 0; i < finish.count; i++) finish.setZ(i, 7)
+  return tower
 }
 
 const TIMBER: Finish = { color: '#4a2c1a', rough: 0.55 }, CORAL: Finish = { color: '#e6e1d4', rough: 0.8 }, BRONZE: Finish = { color: '#7a6034', rough: 0.35, metal: 0.8 }, GILT: Finish = { color: '#e3b341', rough: 0.25, metal: 0.85 }
@@ -154,7 +158,7 @@ function seemaMalaka() {
   return m.build()
 }
 
-export function addHeroes(scene: Scene, { heroes }: Manifest) {
+export function addHeroes(scene: Scene, { heroes }: Manifest, replaced: ReadonlySet<string> = new Set()) {
   const material = modelMaterial()
   const stand = (geometry: ReturnType<Model['build']>, [x, z]: [number, number], turn: number) => {
     const mesh = new Mesh(geometry, material)
@@ -166,7 +170,7 @@ export function addHeroes(scene: Scene, { heroes }: Manifest) {
     mesh.matrixAutoUpdate = false
     scene.add(mesh)
   }
-  stand(lotusTower(), heroes.lotus_tower, 0)
+  if (!replaced.has('lotus_tower')) stand(lotusTower(), heroes.lotus_tower, 0)
   stand(seemaMalaka(), heroes.seema_malaka, 0.675)
-  stand(redMosque(), heroes.red_mosque, 0)
+  if (!replaced.has('red_mosque')) stand(redMosque(), heroes.red_mosque, 0)
 }

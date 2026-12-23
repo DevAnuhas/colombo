@@ -1,0 +1,23 @@
+{
+  "vehicles": {
+    "tuktuk": "vehicles/tuktuk.glb",
+    "ctb-bus": "vehicles/ctb-bus.glb",
+    "sedan": "vehicles/sedan.glb",
+    "scooter": "vehicles/scooter.glb",
+    "police": "vehicles/police.glb"
+  },
+  "npcs": {
+    "player": "npcs/player.glb",
+    "pedestrian": "npcs/pedestrian.glb",
+    "pedestrian-2": "npcs/pedestrian-2.glb"
+  },
+  "landmarks": {
+    "lotus_tower": { "file": "landmarks/lotus-tower.glb", "x": 1471.45, "z": -2.95, "height": 356 },
+    "wtc": { "file": "landmarks/wtc.glb", "x": -119, "z": -623, "height": 152, "seeds": [62, 2, 196] },
+    "one_galle_face": { "file": "landmarks/one-galle-face.glb", "x": -6, "z": -54, "height": 194, "seeds": [107, 254, 183, 181] },
+    "red_mosque": { "file": "landmarks/red-mosque.glb", "x": 760.93, "z": -1264.63, "height": 32 },
+    "hotel": { "file": "landmarks/galle-face-hotel.glb", "x": 125, "z": 761, "height": 18, "seeds": [0] },
+    "parliament": { "file": "landmarks/old-parliament.glb", "x": -228, "z": -438, "height": 10.17, "seeds": [167] },
+    "station": { "file": "landmarks/fort-station.glb", "x": 561, "z": -744, "height": 10, "seeds": [12] }
+  }
+}

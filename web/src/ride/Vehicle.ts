@@ -1,22 +1,15 @@
+import { handling, type Spec } from '../game/Handling'
 import type { Collision, Obstacle } from './Collision'
 
 export interface Controls { throttle: number; steer: number; brake: boolean }
 
-const MAX_SPEED = 15 // m/s, about 54 km/h
-const MAX_REVERSE = 3.5
-const ENGINE = 4.2
-const BRAKE = 10
-const DRAG = 0.9
-const WHEELBASE = 2
-const RADIUS = 0.75 // two circles, nose and tail, stand in for the 2.7 m body
-const HALF_SPAN = 0.65
 const SLACK = 0.01 // metres of overlap that count as touching
 const PIVOT = 1.6 // rad/s, how fast it swivels on the spot when something is in the way
 const BLOCKED = 0.6 // m/s, slower than this against an obstacle means it is not getting anywhere
 
 const turnBetween = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b))
 
-/** Kinematic three-wheeler. Heading 0 is north (-z) and grows clockwise. */
+/** Kinematic bicycle model. Heading 0 is north (-z) and grows clockwise. */
 export class Vehicle {
   x = 0
   z = 0
@@ -26,6 +19,7 @@ export class Vehicle {
   collisions = 0
   lastHit: Obstacle | null = null
   braking = false
+  spec: Spec = handling.tuktuk
   /** Seconds for which the last obstacle still counts as touched. */
   private contact = 0
   /** Direction from the last obstacle to the vehicle, and which way it is swivelling clear (0 when it is not). */
@@ -35,20 +29,22 @@ export class Vehicle {
   constructor(private readonly collision: Collision, private readonly bounds: { x0: number; z0: number; x1: number; z1: number }) {}
 
   teleport(x: number, z: number, heading = this.heading) {
-    Object.assign(this, { x, z, heading, speed: 0, steer: 0, lastHit: null, contact: 0, swivel: 0 })
+    Object.assign(this, { x, z, heading, speed: 0, steer: 0, braking: false, lastHit: null, contact: 0, swivel: 0 })
   }
 
   step(dt: number, input: Controls) {
     const { speed, heading } = this
+    const { force, mass, base, max, lock } = this.spec
+    const acceleration = force / mass
     this.braking = input.brake || input.throttle * speed < -0.1
-    if (this.braking) this.speed -= Math.sign(speed) * Math.min(Math.abs(speed), BRAKE * dt)
-    else if (input.throttle > 0) this.speed += ENGINE * (1 - speed / MAX_SPEED) * dt
-    else if (input.throttle < 0) this.speed = Math.max(-MAX_REVERSE, speed - ENGINE * 0.6 * dt)
-    else this.speed -= Math.sign(speed) * Math.min(Math.abs(speed), DRAG * dt)
+    if (this.braking) this.speed -= Math.sign(speed) * Math.min(Math.abs(speed), Math.max(6.5, 10.2 - mass / 2500) * dt)
+    else if (input.throttle > 0) this.speed += acceleration * (1 - speed / max) * dt
+    else if (input.throttle < 0) this.speed = Math.max(-3.5, speed - acceleration * 0.6 * dt)
+    else this.speed -= Math.sign(speed) * Math.min(Math.abs(speed), 0.9 * dt)
 
-    const limit = 0.6 / (1 + Math.abs(this.speed) / 5) // tight at walking pace, calm at speed
+    const limit = lock / (1 + Math.abs(this.speed) / (base * 2.5)) // tight at walking pace, calm at speed
     this.steer += (input.steer * limit - this.steer) * Math.min(1, dt * 7)
-    this.heading += (this.speed / WHEELBASE) * Math.tan(this.steer) * dt
+    this.heading += (this.speed / base) * Math.tan(this.steer) * dt
     if (this.contact > 0 && input.throttle && Math.abs(speed) < BLOCKED) this.heading += this.clearing(input) * PIVOT * dt
     else if (this.contact <= 0) this.swivel = 0
 
@@ -81,11 +77,11 @@ export class Vehicle {
     const { bounds } = this
     let hit = false
     for (let pass = 0; pass < 10; pass++) {
-      const fx = Math.sin(this.heading) * HALF_SPAN, fz = -Math.cos(this.heading) * HALF_SPAN
+      const fx = Math.sin(this.heading) * this.spec.span, fz = -Math.cos(this.heading) * this.spec.span
       const ends = [[this.x + fx, this.z + fz], [this.x - fx, this.z - fz]]
       let clean = true
       for (const end of ends) {
-        const h = this.collision.circle(end[0], end[1], RADIUS)
+        const h = this.collision.circle(end[0], end[1], this.spec.radius)
         if (!h || h.depth < SLACK) continue
         clean = false
         hit = true
@@ -93,6 +89,18 @@ export class Vehicle {
         this.away = [h.nx, h.nz]
         end[0] += h.nx * h.depth
         end[1] += h.nz * h.depth
+      }
+      // The middle of a long bus can hit a bollard with both axles clear.
+      const slices = Math.ceil(this.spec.span / this.spec.radius)
+      for (let i = 1; i < slices; i++) {
+        const t = 2 * i / slices - 1
+        const h = this.collision.circle(this.x + fx * t, this.z + fz * t, this.spec.radius)
+        if (!h || h.depth < SLACK) continue
+        clean = false
+        hit = true
+        this.lastHit = h.what
+        this.away = [h.nx, h.nz]
+        for (const end of ends) { end[0] += h.nx * h.depth; end[1] += h.nz * h.depth }
       }
       if (clean) break
       const [[ax, az], [bx, bz]] = ends
@@ -112,7 +120,7 @@ export class Vehicle {
   }
 
   private overlap({ x, z, heading }: { x: number; z: number; heading: number }) {
-    const fx = Math.sin(heading) * HALF_SPAN, fz = -Math.cos(heading) * HALF_SPAN
-    return Math.max(this.collision.circle(x + fx, z + fz, RADIUS)?.depth ?? 0, this.collision.circle(x - fx, z - fz, RADIUS)?.depth ?? 0)
+    const fx = Math.sin(heading) * this.spec.span, fz = -Math.cos(heading) * this.spec.span
+    return Math.max(this.collision.circle(x + fx, z + fz, this.spec.radius)?.depth ?? 0, this.collision.circle(x - fx, z - fz, this.spec.radius)?.depth ?? 0)
   }
 }

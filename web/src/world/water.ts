@@ -4,7 +4,7 @@ import {
   ShaderMaterial, Vector3, Vector4, WebGLRenderTarget, type IUniform, type Mesh, type Scene, type WebGLRenderer,
 } from 'three'
 import { QUALITY } from '../quality'
-import { HAZE_GLSL, NOISE, NOISE_MAP } from './atmosphere'
+import { HAZE_GLSL, NOISE, NOISE_MAP, phase } from './atmosphere'
 
 export const WATER_Y = -1
 /** Objects on this layer appear in the mirror. */
@@ -48,7 +48,7 @@ export function createWater(tFields: IUniform, uFields: IUniform) {
   eye.layers.set(MIRRORED)
   const material = new ShaderMaterial({
     uniforms: {
-      time: { value: 0 }, tNoise: NOISE_MAP, tRipples: { value: ripples() }, tFields, uFields, tMirror: { value: target.texture }, uMirror: { value: 0 }, uProject: { value: project },
+      fogDensity: phase, time: { value: 0 }, tNoise: NOISE_MAP, tRipples: { value: ripples() }, tFields, uFields, tMirror: { value: target.texture }, uMirror: { value: 0 }, uProject: { value: project },
     },
     vertexShader: /* glsl */ `
       attribute vec4 tint;
@@ -117,12 +117,12 @@ export function createWater(tFields: IUniform, uFields: IUniform) {
         vec3 body = mix(mix(vec3(0.012, 0.085, 0.105), vec3(0.17, 0.20, 0.135), shoal), mix(vec3(0.036, 0.058, 0.030), vec3(0.068, 0.082, 0.040), shoal + 0.4 * gusts), lake);
         body *= 0.9 + 0.5 * a.z * (1.0 - lake);
         body += vec3(0.02, 0.07, 0.06) * pow(max(dot(v, -SUN_DIR) * 0.5 + 0.5, 0.0), 3.0) * max(a.z + 0.3, 0.0) * (1.0 - lake);
-        vec3 color = mix(body, sky, fresnel);
+        vec3 color = mix(body * (1.0 - 0.88 * night), sky, fresnel);
 
         vec3 h = normalize(SUN_DIR + v);
         vec2 sparkle = c.xy + wave(p / 1.9 + time * vec2(0.09, -0.07)).xy * clamp(60.0 / dist, 0.0, 1.0);
         vec3 fine = normalize(vec3(slope.x + sparkle.x * 0.13, 1.0, slope.y + sparkle.y * 0.13));
-        color += vec3(5.2, 3.5, 1.9) * pow(max(dot(fine, h), 0.0), mix(230.0, 420.0, lake)) * mix(1.0, 0.7, lake);
+        color += (1.0 - 0.95 * night) * vec3(5.2, 3.5, 1.9) * pow(max(dot(fine, h), 0.0), mix(230.0, 420.0, lake)) * mix(1.0, 0.7, lake);
 
         // Surf: lines of foam roll in, break and leave lace behind them.
         float lace = noise(p * 0.9 + a.xy * 2.0) * 0.45 + noise(p * 2.6 - time * 0.2) * 0.33 + noise(p * 7.0 + time * 0.3) * 0.22;
@@ -132,7 +132,7 @@ export function createWater(tFields: IUniform, uFields: IUniform) {
         float crest = noise(mat2(0.921, 0.390, -0.390, 0.921) * p * vec2(0.55, 0.12) + time * vec2(0.25, 0.0));
         float caps = smoothstep(0.80, 0.95, crest) * smoothstep(0.0, 0.35, b.z) * 0.55 * (1.0 - smoothstep(160.0, 420.0, dist)) * smoothstep(0.45, 0.8, gusts);
         float foam = mix(max(clamp(surf, 0.0, 1.0) * smoothstep(0.50, 0.86, lace + surf * 0.26), caps), 0.22 * smoothstep(0.55, 0.05, shore) * lace, lake);
-        color = mix(color, vec3(0.92, 0.84, 0.74), foam * 0.85);
+        color = mix(color, vec3(0.92, 0.84, 0.74) * (1.0 - 0.86 * night), foam * 0.85);
 
         color = mix(color, hazeColor(-toEye), hazeAmount(dist, 0.0));
         gl_FragColor = vec4(color, 1.0);

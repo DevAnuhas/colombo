@@ -11,6 +11,7 @@
     "preview": "vite preview web",
     "check": "tsc -p web",
     "soak": "node tester/soak.mjs",
+    "verify:game": "node tester/sandbox.mjs",
     "verify": "node tester/verify.mjs"
   },
   "dependencies": {

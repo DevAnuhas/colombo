@@ -12,7 +12,7 @@ export async function createLibrary(renderer: WebGLRenderer): Promise<Library> {
   const data = await new Promise<{ albedo: Uint8Array<ArrayBuffer>; normal: Uint8Array<ArrayBuffer> }>((resolve, reject) => {
     worker.onmessage = (e) => resolve(e.data)
     worker.onerror = (e) => reject(new Error(`texture worker: ${e.message}`))
-    worker.postMessage(null)
+    worker.postMessage(new URL('assets/textures/', document.baseURI).href)
   })
   worker.terminate()
   const anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy())
@@ -34,10 +34,10 @@ export async function createLibrary(renderer: WebGLRenderer): Promise<Library> {
 
 /** Invented shop names in the three languages Colombo's streets are signed in. */
 const NAMES: [string, string?][] = [
-  ['NEW LANKA TEXTILES', 'නිව් ලංකා'], ['SRI MURUGAN STORES', 'ஸ்ரீ முருகன்'], ['CITY HARDWARE', 'සිටි හාඩ්වෙයාර්'], ['ROYAL TEA CENTRE', 'තේ'], ['ISLAND ELECTRICALS'],
-  ['SARAS SAREES', 'சாரீஸ்'], ['PEARL JEWELLERS', 'රන් ආභරණ'], ['OCEAN PHARMACY', 'ඔසුසල'], ['COLOMBO SPICE CO.', 'කුළුබඩු'], ['SUNRISE HOTEL', 'හෝටලය'], ['KOTTU HOUSE', 'කොත්තු'],
-  ['LUCKY MOBILE', 'ලකී'], ['NATIONAL BOOKS', 'පොත්'], ['A.R. TRADERS', 'வர்த்தகர்'], ['GOLDEN BAKERY', 'බේකරි'], ['VISION OPTICIANS'], ['METRO TAILORS', 'தையல்'], ['PALM JUICE BAR', 'බීම'],
-  ['LAKSHMI IMPORTS', 'லக்ஷ்மி'], ['STAR WATCH WORKS'], ['HARBOUR AGENCIES'], ['ASIAN LUGGAGE', 'බෑග්'], ['PETTAH PLASTICS', 'ප්ලාස්ටික්'], ['CEYLON GEMS', 'මැණික්'],
+  ['NEW LANKA TEXTILES', 'නිව් ලංකා  ·  நியூ லங்கா'], ['SRI MURUGAN STORES', 'ஸ்ரீ முருகன்'], ['CITY HARDWARE', 'සිටි හාඩ්වෙයාර්'], ['ROYAL TEA CENTRE', 'තේ  ·  தேநீர்'], ['ISLAND ELECTRICALS'],
+  ['SARAS SAREES', 'சாரீஸ்'], ['PEARL JEWELLERS', 'රන් ආභරණ  ·  தங்க நகைகள்'], ['OCEAN PHARMACY', 'ඔසුසල  ·  மருந்தகம்'], ['COLOMBO SPICE CO.', 'කුළුබඩු'], ['SUNRISE HOTEL', 'හෝටලය'], ['KOTTU HOUSE', 'කොත්තු  ·  கொத்து'],
+  ['LUCKY MOBILE', 'ලකී'], ['NATIONAL BOOKS', 'පොත්  ·  புத்தகங்கள்'], ['A.R. TRADERS', 'வர்த்தகர்'], ['GOLDEN BAKERY', 'බේකරි  ·  பேக்கரி'], ['VISION OPTICIANS'], ['METRO TAILORS', 'தையல்'], ['PALM JUICE BAR', 'බීම'],
+  ['LAKSHMI IMPORTS', 'லக்ஷ்மி'], ['STAR WATCH WORKS'], ['HARBOUR AGENCIES'], ['ASIAN LUGGAGE', 'බෑග්'], ['PETTAH PLASTICS', 'ප්ලාස්ටික්'], ['CEYLON GEMS', 'මැණික්  ·  இரத்தினங்கள்'],
 ]
 /** What the food stalls on Galle Face sell. */
 const SNACKS: [string, string?][] = [

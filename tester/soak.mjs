@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { inflateRawSync } from 'node:zlib'
 import { runnerImport } from 'vite'
+import { bearing, extend, keepLeft, lanesOf, walk } from './streets.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url)), tiles = `${root}web/public/tiles/`, only = process.argv[2]
 const failures = []
@@ -23,7 +24,7 @@ const { Traffic, Collision, Vehicle, Fields, PerspectiveCamera, Scene, plantTree
 await load('tiles/decode.worker.ts')
 
 const manifest = JSON.parse(readFileSync(`${tiles}manifest.json`, 'utf8')), scene = JSON.parse(inflateRawSync(readFileSync(tiles + manifest.scene.file)))
-const roads = scene.roads.map(([from, to, oneway, , width, ...flat]) => ({ from, to, oneway, half: width / 20, pts: flat.map((v) => v / 10) }))
+const roads = scene.roads.map(([, , , , width, ...flat]) => ({ half: width / 20, pts: flat.map((v) => v / 10) }))
 const dice = (seed) => () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32
 
 // --- Traffic ---------------------------------------------------------------------------------------------------------
@@ -163,35 +164,15 @@ if (!only || only === 'drives') {
 
 if (!only || only === 'bridges') {
   const RAISED = 0.25, RUN_UP = 45, SPEED = 9
-  // Every lane once in each direction it may be driven, carried on along the straightest street at both ends.
-  const lanes = roads.flatMap(({ from, to, oneway, half, pts }) => {
-    const points = Array.from({ length: pts.length / 2 }, (_, i) => [pts[i * 2], pts[i * 2 + 1]]), lane = { from, to, side: oneway ? 0 : half / 2, points }
-    return oneway ? [lane] : [lane, { ...lane, from: to, to: from, points: [...points].reverse() }]
-  })
-  const bearing = ([ax, az], [bx, bz]) => Math.atan2(bx - ax, az - bz), turn = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
-  const long = (points) => points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - points[i][0], p[1] - points[i][1]), 0)
-  /** Points every half metre along a line. */
-  const walk = (points) => points.slice(1).flatMap((b, i) => { const a = points[i], n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) * 2)); return Array.from({ length: n }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]) })
-  const extend = (lane, forward) => {
-    let end = lane, extra = []
-    while (long(extra) < RUN_UP) {
-      const tip = forward ? bearing(...end.points.slice(-2)) : bearing(...end.points.slice(0, 2))
-      const next = lanes.filter((l) => (forward ? l.from === end.to && l.to !== end.from : l.to === end.from && l.from !== end.to))
-        .map((l) => [turn(tip, forward ? bearing(...l.points.slice(0, 2)) : bearing(...l.points.slice(-2))), l]).sort((a, b) => a[0] - b[0])[0]
-      if (!next || next[0] > 0.6) break
-      end = next[1]
-      extra = forward ? [...extra, ...end.points] : [...end.points, ...extra]
-    }
-    return extra
-  }
+  const lanes = lanesOf(scene)
   let crossings = 0, highest = 0, bumps = 0, steepest = 0, sharpest = 0, slowest = Infinity
   for (const lane of lanes) {
     const top = Math.max(...walk(lane.points).map(([x, z]) => fields.rise(x, z)))
     if (top < RAISED) continue
     crossings++
     highest = Math.max(highest, top)
-    const centre = walk([...extend(lane, false), ...lane.points, ...extend(lane, true)])
-    const kept = centre.map(([x, z], i) => { const h = bearing(centre[Math.max(0, i - 4)], centre[Math.min(centre.length - 1, i + 4)]); return [x - Math.cos(h) * lane.side, z - Math.sin(h) * lane.side] }) // keep left
+    // Carried on along the straightest street at both ends.
+    const kept = keepLeft(walk([...extend(lanes, lane, false, RUN_UP), ...lane.points, ...extend(lanes, lane, true, RUN_UP)]), lane.side)
     const up = kept.map(([x, z]) => fields.rise(x, z) > 0), line = kept.slice(Math.max(0, up.indexOf(true) - RUN_UP * 2), up.lastIndexOf(true) + 20)
     const v = new Vehicle(collision, bounds)
     v.teleport(...line[2], bearing(line[2], line[8]))

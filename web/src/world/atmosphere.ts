@@ -1,7 +1,4 @@
-/**
- * One late afternoon over the Indian Ocean, shared by every shader: where the sun is, what the sky looks like in
- * a given direction, and how haze takes over with distance. Colours are linear and scene-referred.
- */
+/** Atmosphere shared by the HDR sky, water and all fogged meshes. Colours are scene-linear. */
 import { DataTexture, DataUtils, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, RGFormat, ShaderChunk, Vector3 } from 'three'
 
 /** Sun direction: about 20 degrees up in the west-south-west, shortly before five on a December afternoon. */
@@ -45,21 +42,27 @@ float noise(vec2 p) { return texture2D(tNoise, p / 128.0).r; }
 float fbm(vec2 p) { return texture2D(tNoise, p / 32.0).g; }
 `
 
-const vec = (v: Vector3) => `vec3(${v.toArray().map((n) => n.toFixed(5)).join(', ')})`
-
+// Three refreshes the fog uniforms for every material, including imported GLBs.
+// Our distance fog uses density as a phase along the three lighting presets.
+export const phase = { value: 0 }
 export const SKY = /* glsl */ `
-const vec3 SUN_DIR = ${vec(SUN)};
+uniform float fogDensity;
+#define morning max(0.0, 1.0 - min(abs(fogDensity), abs(3.0 - fogDensity)))
+#define night max(0.0, 1.0 - abs(fogDensity - 2.0))
+#define SUN_DIR normalize(mix(mix(vec3(-0.858, 0.335, 0.282), vec3(0.76, 0.68, 0.26), morning), vec3(-0.32, 0.66, -0.68), night))
 /** Haze colour towards a horizontal direction: peach under the sun, pale blue opposite. */
 vec3 hazeColor(vec3 d) {
   float s = dot(normalize(d.xz + 1e-5), normalize(SUN_DIR.xz)) * 0.5 + 0.5;
-  return mix(vec3(0.50, 0.53, 0.60), vec3(1.22, 0.80, 0.46), s * (0.22 + 0.78 * s * s));
+  vec3 warm = mix(vec3(0.58, 0.42, 0.48), vec3(1.52, 0.63, 0.26), s * (0.22 + 0.78 * s * s));
+  return mix(mix(warm, vec3(0.54, 0.72, 0.92) + 0.3 * s, morning), vec3(0.038, 0.052, 0.105) + vec3(0.055, 0.019, 0.004) * s, night);
 }
 /** Clear sky without clouds or the sun's disc. */
 vec3 skyColor(vec3 d) {
   float up = max(d.y, 0.0), g = max(dot(d, SUN_DIR), 0.0);
   vec3 c = mix(vec3(0.30, 0.45, 0.70), vec3(0.075, 0.18, 0.44), smoothstep(0.05, 0.85, up));
+  c = mix(c, vec3(0.002, 0.006, 0.027), night);
   c = mix(hazeColor(d), c, 1.0 - exp(-up * 5.0));
-  return c + vec3(1.0, 0.64, 0.32) * (0.22 * pow(g, 5.0) + 0.5 * pow(g, 40.0));
+  return c + mix(vec3(1.0, 0.64, 0.32), vec3(0.024, 0.049, 0.12), night) * (0.22 * pow(g, 5.0) + 0.5 * pow(g, 40.0));
 }
 `
 

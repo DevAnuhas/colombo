@@ -47,5 +47,6 @@ export interface DecodedTile {
   rise?: Uint8Array<ArrayBuffer>
 }
 
-export type DecodeRequest = { id: string; url: string } | { id: string; relief: true } | { id: string; forget: true }
+export interface Override { x: number; z: number; seeds: number[] }
+export type DecodeRequest = { id: string; url: string; overrides: Override[] } | { id: string; relief: true } | { id: string; forget: true }
 export type DecodeReply = { id: string; tile: DecodedTile } | { id: string; relief: DecodedMesh | null } | { id: string; error: string }

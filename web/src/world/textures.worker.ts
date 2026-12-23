@@ -1,7 +1,4 @@
-/**
- * Paints the tiled surface library: albedo, normal, roughness and cavity for every ground and wall material.
- * Each layer is a height function plus a colour ramp; normals come from the height, so light and paint agree.
- */
+import { loadScans, scans } from '../render/Materials'
 import { LAYERS, SIZE as N, type Layer } from './layers'
 
 /** Hash of a lattice point, wrapped so every pattern repeats at the tile edge. */
@@ -58,23 +55,7 @@ function bond(u: number, v: number, cols: number, rows: number, shift = 0.5) {
   return { edge: Math.min(Math.min(fx, 1 - fx) / cols, Math.min(fy, 1 - fy) / rows), id: hash(((i % cols) + cols) % cols, j % rows, 91), fx, fy }
 }
 
-const RECIPES: Record<Layer, Recipe> = {
-  // 4 m of old asphalt: exposed chips, hairline cracks, tar lines.
-  asphalt: { relief: 5, at(u, v) {
-    const chips = noise(u, v, 256, 1), mid = fbm(u, v, 24, 2), broad = fbm(u, v, 4, 3)
-    // Cracks wander along a level line of soft noise and fade in and out.
-    const crack = (1 - step(0.001, 0.007, Math.abs(fbm(u, v, 3, 4, 6) - 0.5))) * step(0.56, 0.72, fbm(u, v, 4, 11))
-    const pale = chips > 0.86 ? 1 : 0
-    const c = mix([82, 80, 79], [112, 108, 103], broad * 0.7 + mid * 0.3)
-    return { c: mul(mix(c, [152, 147, 138], pale * 0.45), (0.86 + chips * 0.26) * (1 - crack * 0.3)), h: chips * 0.35 + mid * 0.3 - crack * 0.35, r: 0.86 - pale * 0.2 + crack * 0.1 }
-  } },
-  // 3 m of interlocking concrete pavers.
-  paving: { relief: 5, at(u, v) {
-    const b = bond(u, v, 8, 16), joint = 1 - step(0.0012, 0.0045, b.edge), grit = noise(u, v, 200, 21), stain = fbm(u, v, 5, 22)
-    const tone = 0.82 + b.id * 0.26
-    const c = mix([172, 164, 152], [186, 150, 126], b.id > 0.72 ? 0.55 : 0)
-    return { c: mul(mix(c, [84, 80, 72], joint * 0.85), tone * (0.8 + stain * 0.32) * (0.94 + grit * 0.12)), h: (1 - joint) * 0.8 + grit * 0.12 + b.id * 0.12, r: 0.82 + joint * 0.14 - stain * 0.1 }
-  } },
+const RECIPES: Record<Exclude<Layer, typeof scans[number]>, Recipe> = {
   // 4 m of tropical turf: overlapping blades with thatch showing between.
   grass: { relief: 7, at(u, v) {
     const lean = noise(u, v, 12, 31) * 0.02
@@ -94,17 +75,6 @@ const RECIPES: Record<Layer, Recipe> = {
     const broad = fbm(u, v, 5, 51), [d, , id] = worley(u, v, 72, 52), stone = 1 - step(0.2, 0.42, d), weed = step(0.58, 0.72, fbm(u, v, 9, 53)), fine = noise(u, v, 220, 54)
     const c = mix(mix([148, 122, 92], [176, 156, 126], broad), [120, 124, 70], weed * 0.62)
     return { c: mul(mix(c, mul([168, 160, 148], 0.7 + id * 0.5), stone * 0.4), 0.86 + fine * 0.22), h: broad * 0.4 + stone * 0.45 + weed * fine * 0.5, r: 0.94 }
-  } },
-  // Walls are near white here and take their paint from the building.
-  plaster: { relief: 1.3, at(u, v) {
-    const trowel = fbm(u, v, 14, 61, 3), blotch = fbm(u, v, 3, 62), fine = noise(u, v, 256, 63), run = fbm(u, v, 40, 64, 2) * fbm(u, v, 6, 65)
-    const k = 0.90 + blotch * 0.14 + (trowel - 0.5) * 0.07 - run * 0.1
-    return { c: [236 * k, 233 * k, 226 * k], h: trowel * 0.5 + fine * 0.2, r: 0.88 }
-  } },
-  concrete: { relief: 3, at(u, v) {
-    const cloud = fbm(u, v, 4, 71), pore = noise(u, v, 128, 72), board = Math.abs(((v * 6) % 1) - 0.5) * 2, seam = step(0.965, 1, board), stain = fbm(u, v, 20, 73, 2)
-    const k = 0.86 + cloud * 0.17 - (pore > 0.9 ? 0.1 : 0) - seam * 0.1 - (stain - 0.5) * 0.1
-    return { c: [232 * k, 229 * k, 222 * k], h: cloud * 0.3 - (pore > 0.9 ? 0.5 : 0) - seam * 0.5 + stain * 0.15, r: 0.84 }
   } },
   // 3 m of coursed rubble for embankments and sea walls.
   stone: { relief: 9, at(u, v) {
@@ -130,10 +100,12 @@ const RECIPES: Record<Layer, Recipe> = {
   } },
 }
 
-self.onmessage = () => {
+self.onmessage = async ({ data }: MessageEvent<string>) => {
   const albedo = new Uint8Array(N * N * 4 * LAYERS.length), normal = new Uint8Array(N * N * 4 * LAYERS.length), height = new Float32Array(N * N)
+  const loaded = loadScans(data, albedo, normal)
   LAYERS.forEach((name, layer) => {
-    const { at, relief } = RECIPES[name], o = layer * N * N * 4
+    if (!(name in RECIPES)) return
+    const { at, relief } = RECIPES[name as keyof typeof RECIPES], o = layer * N * N * 4
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const { c, h, r } = at((i + 0.5) / N, (j + 0.5) / N), k = j * N + i
       height[k] = h
@@ -153,5 +125,6 @@ self.onmessage = () => {
       albedo[o + k * 4 + 3] = Math.max(0, Math.min(1, height[k])) * 255
     }
   })
+  await loaded
   self.postMessage({ albedo, normal }, { transfer: [albedo.buffer, normal.buffer] })
 }

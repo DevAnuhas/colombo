@@ -1,8 +1,8 @@
-/** The landmarks: pins on the minimap and starting spots that frame each one through the windscreen. */
+/** Landmark pins and nearby street coordinates for proximity labels and camera tests. */
 import type { Manifest } from './tiles/format'
 
 export interface Place {
-  /** Used in links: #beira-lake opens the app there. */
+  /** Stable identifier for the landmark. */
   slug: string
   name: string
   /** What to look at there, when the name does not say. */

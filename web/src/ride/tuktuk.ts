@@ -1,5 +1,5 @@
 /** The Bajaj three-wheeler, nose towards -z, wheels on y = 0. Dimensions follow the real one: 2.63 x 1.30 x 1.71 m. */
-import { CanvasTexture, Group, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, type IUniform } from 'three'
+import { CanvasTexture, Color, Group, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, type IUniform } from 'three'
 import { contactShade, Model, modelMaterial, rounded, type Finish } from '../world/model'
 
 type P3 = [number, number, number]
@@ -72,7 +72,7 @@ export function tukFork(m = new Model(), at: P3 = [0, 0, 0]) {
 }
 
 /** Everything that leans with the body. */
-export function tukBody(coarse = false) {
+export function tukBody(coarse = false, occupied = true) {
   const m = new Model(coarse)
   // Tub: floor pan, then rear quarters that close around the passenger bench.
   m.loft([[-0.42, 1.02, 0.36], [-0.3, 1.18, 0.36], [0.36, 1.2, 0.36], [0.44, 1.24, 0.36]].map(([z, w, y]) => rounded(w, 0.25, y, z, 0.05)), PAINT)
@@ -125,7 +125,7 @@ export function tukBody(coarse = false) {
   m.box([0.5, 0.12, 0.34], [0, 0.6, 0.02], SEAT).box([0.5, 0.24, 0.06], [0, 0.76, 0.2], SEAT).box([0.42, 0.3, 0.3], [0, 0.42, 0.02], FRAME)
   m.tube([[-0.34, 0.99, -0.42], [-0.18, 1.02, -0.5], [0.18, 1.02, -0.5], [0.34, 0.99, -0.42]], 0.016, FRAME, 6)
   m.tube([[0, 1.02, -0.5], [0, 0.6, -0.72]], 0.024, FRAME, 6)
-  {
+  if (occupied) {
     const SHIRT: Finish = { color: '#dfe5ea', rough: 0.85 }, SKIN: Finish = { color: '#5b3522', rough: 0.62 }, SARONG: Finish = { color: '#33415c', rough: 0.9 }
     m.loft([[0.67, 0.34, 0.24], [0.84, 0.36, 0.23], [1.04, 0.41, 0.21], [1.13, 0.36, 0.17], [1.17, 0.14, 0.12]].map(([y, w, d]) => rounded(w, -d / 2, d / 2, 0, 0.09, 4).map(([x, k]) => [x, y, 0.04 - k + (y - 0.67) * 0.1] as P3)), SHIRT)
     m.cylinder(0.05, 0.055, 0.1, [0, 1.2, 0.08], SKIN).ball(0.098, [0, 1.33, 0.075], SKIN, [0.92, 1.16, 1], 14).ball(0.102, [0, 1.365, 0.092], { color: '#15110f', rough: 0.8 }, [0.95, 1.0, 1], 14)
@@ -171,10 +171,11 @@ function lettering() {
   return t
 }
 
-export function createTukTuk() {
+export function createTukTuk(color = '#cb241f', occupied = true, passenger = false) {
   const root = new Group(), body = new Group(), brake: IUniform<number> = { value: 0 }
-  const material = modelMaterial(brake), shell = tukBody()
-  const tinted = new MeshStandardMaterial({ map: lettering(), roughness: 0.5, transparent: true, alphaTest: 0.4 })
+  const material = modelMaterial(brake), shell = tukBody(false, occupied)
+  const tinted = new MeshStandardMaterial({ map: lettering(), emissive: '#646464', roughness: 0.5, transparent: true, alphaTest: 0.4 })
+  tinted.emissiveMap = tinted.map
   const solid = (geometry: ReturnType<Model['build']>, parent: Group) => {
     const mesh = new Mesh(geometry, material)
     mesh.castShadow = mesh.receiveShadow = true
@@ -190,9 +191,21 @@ export function createTukTuk() {
   }
   // The player's own colour is baked in: there is no instance colour outside the traffic.
   const painted = (geometry: ReturnType<Model['build']>) => {
+    const tint = new Color(color)
     const { tone, finish } = geometry.attributes
-    for (let i = 0; i < tone.count; i++) if (finish.getW(i) > 0.5) tone.setXYZ(i, 0.60, 0.022, 0.018)
+    for (let i = 0; i < tone.count; i++) if (finish.getW(i) > 0.5) tone.setXYZ(i, tint.r, tint.g, tint.b)
     return geometry
+  }
+  if (passenger) {
+    const shirt = { color:'#dba23b' }, skin = { color:'#995431' }
+    shell.ball(0.21,[-0.22,0.95,0.76],shirt,[1,1.47,0.63])
+    shell.ball(0.128,[-0.22,1.36,0.74],skin,[0.94,1.24,1])
+    shell.ball(0.134,[-0.22,1.412,0.76],FRAME,[0.95,1.06,1])
+    for (const side of [-1,1]) {
+      const x = -0.22 + side*0.18
+      shell.tube([[x,1.11,0.78],[x+side*0.055,0.88,0.65],[x,0.83,0.41]],0.05,skin)
+      shell.tube([[x,0.73,0.8],[x,0.74,0.36],[x,0.41,0.3]],0.08,FRAME)
+    }
   }
   solid(painted(shell.build()), body)
   label(2 / 3, 1, 0.46, 0.115, 0.645, 1.312)
@@ -221,12 +234,12 @@ export function createTukTuk() {
 
   return {
     root,
-    pose(s: { x: number; z: number; heading: number; speed: number; steer: number; braking: boolean }, { height, rise }: Ground, dt: number) {
+    pose(s: { x: number; z: number; heading: number; speed: number; steer: number; braking: boolean }, ground: Ground, dt: number) {
       time += dt
       const fx = Math.sin(s.heading), fz = -Math.cos(s.heading)
       const wheels = [[s.x + fx, s.z + fz], [s.x - fx * 0.82 + fz * 0.57, s.z - fz * 0.82 - fx * 0.57], [s.x - fx * 0.82 - fz * 0.57, s.z - fz * 0.82 + fx * 0.57]]
       // The street carries the whole vehicle, tilted on the way up a bridge; kerbs move the wheels and work the springs.
-      const [ahead, port, starboard] = wheels.map(([x, z]) => rise(x, z)), [nose, left, right] = wheels.map(([x, z]) => height(x, z))
+      const [ahead, port, starboard] = wheels.map(([x, z]) => ground.rise(x, z)), [nose, left, right] = wheels.map(([x, z]) => ground.height(x, z))
       root.position.set(s.x, ahead * 0.45 + (port + starboard) * 0.275, s.z)
       root.rotation.set(Math.atan2(ahead - (port + starboard) / 2, 1.82), -s.heading, Math.atan2(starboard - port, 1.14), 'YXZ')
       front.pivot.rotation.y = -s.steer

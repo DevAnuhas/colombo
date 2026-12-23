@@ -23,7 +23,7 @@ const manifest = await (await fetch(new URL('tiles/manifest.json', url))).json()
 const places = placesOf(manifest), titles = places.map(({ name, sight }) => (sight ? `${name} / ${sight}` : name))
 
 /** A page with the app running, and the things every stage does with it. */
-async function open(options, hash = '') {
+async function open(options) {
   const context = await browser.newContext(options), page = await context.newPage()
   page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(`${m.type()}: ${m.text()}`) })
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`))
@@ -46,20 +46,19 @@ async function open(options, hash = '') {
     }
     return red(0) && red(5.5) && !red(-5.5)
   }, { x0: manifest.grid.x0, z0: manifest.grid.z0, span: manifest.grid.n * manifest.tileSize })
-  /** Use every landmark link and pull away from each. */
-  const tour = async (press, pull) => {
+  /** Inspect the five landmark streets with the test harness. No in-game travel links. */
+  const tour = async (pull) => {
+    check(await page.locator('.places, #hud a[href^="#"]').count() === 0, 'no fast-travel controls')
     for (const [i, { slug, start }] of places.entries()) {
-      const link = page.getByRole('link', { name: titles[i] })
-      await press(link)
-      await page.waitForFunction(([x, z]) => Math.hypot(window.sim.position.x - x, window.sim.position.z - z) < 1, [start.x, start.z], { timeout: 5000 }).catch(() => {})
+      await page.evaluate(({ x, z, heading }) => window.sim.teleport(x, z, heading), start)
       await settled()
       await page.waitForTimeout(700)
-      const at = await sim(), pointing = await arrow(), marked = await link.getAttribute('aria-current'), hash = new URL(page.url()).hash
-      await page.screenshot({ path: `${out}jump-${slug}${options.hasTouch ? '-mobile' : ''}.png` })
+      const at = await sim(), pointing = await arrow()
+      await page.screenshot({ path: `${out}street-${slug}${options.hasTouch ? '-mobile' : ''}.png` })
       await pull()
       const after = await sim(), moved = Math.hypot(after.x - at.x, after.z - at.z)
-      check(Math.hypot(at.x - start.x, at.z - start.z) < 1 && Math.abs(at.heading - start.heading) < 0.01 && marked === 'location' && hash === `#${slug}` && pointing && moved > 1 && after.collisions === at.collisions,
-        `jump to ${titles[i]}: there, marked, linked as ${hash}, arrow on the map, ${moved.toFixed(1)} m of clear road ahead`)
+      check(Math.hypot(at.x - start.x, at.z - start.z) < 1 && Math.abs(at.heading - start.heading) < 0.01 && pointing && moved > 1 && after.collisions === at.collisions,
+        `${titles[i]} has the arrow on the map and ${moved.toFixed(1)} m of clear road ahead`)
     }
   }
   return { context, page, sim, settled, arrow, tour }
@@ -128,7 +127,7 @@ check(state.collisions === 0, `${state.collisions} collisions on the way${state.
 
 check(lost === 0, `the minimap arrow matched position and heading in ${Math.ceil(looks / 10) - lost} of ${Math.ceil(looks / 10)} looks along the way`)
 check(await page.locator('.hint').isHidden(), 'the hint is gone once driving')
-await tour((link) => link.click(), async () => { await page.keyboard.down('KeyW'); await page.waitForTimeout(1200); await page.keyboard.up('KeyW') })
+await tour(async () => { await page.keyboard.down('KeyW'); await page.waitForTimeout(1200); await page.keyboard.up('KeyW') })
 
 const visit = async (x, z, degrees) => {
   await page.evaluate(([x, z, h]) => window.sim.teleport(x, z, h), [x, z, (degrees * Math.PI) / 180])
@@ -183,7 +182,7 @@ const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile:
   const lift = async (id) => { fingers.delete(id); await send('touchEnd') }
 
   // Nothing may sit on top of anything else, on any common phone or tablet, upright or sideways.
-  const parts = ['.places', '.map', '.pad', '[data-pedal=go]', '[data-pedal=brake]', '.restart', '.speed', '.hint', '.credit']
+  const parts = ['.wallet', '.settings', '.actions', '.jobs', '.map', '.pad', '[data-pedal=go]', '[data-pedal=brake]', '.restart', '.speed', '.hint', '.credit']
   for (const [width, height] of [[390, 844], [320, 568], [360, 740], [430, 932], [844, 390], [667, 375], [820, 1180]]) {
     await page.setViewportSize({ width, height })
     await page.waitForTimeout(150)
@@ -192,7 +191,7 @@ const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile:
       if (!a.width || a.x < 0 || a.y < 0 || a.x + a.width > width || a.y + a.height > height) clashes.push(`${a.p} off screen`)
       for (const b of boxes.slice(i + 1)) if (a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height) clashes.push(`${a.p} on ${b.p}`)
     }
-    check(!clashes.length, `${width} x ${height}: ${clashes.join(', ') || 'map, controls, links and credits all clear of each other'}`)
+    check(!clashes.length, `${width} x ${height}: ${clashes.join(', ') || 'map, controls, wallet and credits all clear of each other'}`)
   }
   await page.setViewportSize(phone.viewport)
   await page.waitForTimeout(300)
@@ -225,15 +224,20 @@ const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile:
   await page.waitForTimeout(200)
   const again = await sim()
   check(Math.hypot(again.x - start.x, again.z - start.z) < 0.5, 'Restart goes back to where it began')
-  await tour((link) => link.tap(), async () => { await down(1, go); await page.waitForTimeout(1200); await lift(1) })
+  await tour(async () => { await down(1, go); await page.waitForTimeout(1200); await lift(1) })
   await context.close()
 }
 {
   const { page, context, sim, settled } = await open(phone)
-  await page.goto(new URL('?test=1#lotus-tower', url).href)
+  await page.goto(new URL('#lotus-tower', url).href)
   await settled()
-  const at = await sim(), { start } = places.at(-1)
-  check(Math.hypot(at.x - start.x, at.z - start.z) < 1, 'a shared #lotus-tower link opens at the Lotus Tower')
+  const at = await sim()
+  check(Math.hypot(at.x - manifest.spawn.x, at.z - manifest.spawn.z) < 1, 'an old landmark link leaves the starting point unchanged')
+  check(await page.evaluate(() => !('teleport' in window.sim)), 'no position controls in the normal game')
+  await page.evaluate(() => { location.hash = 'pettah' })
+  await page.waitForTimeout(500)
+  const after = await sim()
+  check(Math.hypot(after.x - at.x, after.z - at.z) < 0.1, 'changing the URL fragment cannot move the player')
   await context.close()
 }
 

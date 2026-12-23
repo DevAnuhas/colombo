@@ -51,7 +51,7 @@ export function createTouch(root: HTMLElement, onReset: () => void): Controls {
   const press = () => {
     const down = new Set(pressed.values())
     for (const b of buttons) b.toggleAttribute('data-down', down.has(b.dataset.pedal!))
-    state.throttle = down.has('brake') ? -1 : down.has('go') ? 1 : 0 // the brake pedal reverses once stopped, like S
+    state.throttle = down.has('brake') && !root.classList.contains('on-foot') ? -1 : down.has('go') ? 1 : 0 // the brake pedal reverses once stopped, like S
   }
   follow(pedals, () => {}, (e) => {
     const off = (b: HTMLElement) => { const box = b.getBoundingClientRect(); return Math.hypot(e.clientX - box.left - box.width / 2, e.clientY - box.top - box.height / 2) - box.width / 2 }

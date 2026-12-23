@@ -1,10 +1,15 @@
 /** North-up map of the whole drivable area, drawn once from the street data, with an arrow for the player on top. */
+import { type Point } from '../game/Roads'
+import { createRadar } from '../game/Radar'
+import { type Patrol } from '../game/Police'
 import type { Place } from '../places'
 import type { SceneData } from '../street/scene'
 import type { Manifest } from '../tiles/format'
 
-export function createMinimap(canvas: HTMLCanvasElement, { roads, map }: SceneData, { grid: { x0, z0, n }, tileSize }: Manifest, places: Place[]) {
+export function createMinimap(canvas: HTMLCanvasElement, street: SceneData, { grid: { x0, z0, n }, tileSize }: Manifest, places: Place[]) {
+  const { roads,map } = street
   const span = n * tileSize, paper = document.createElement('canvas'), live = canvas.getContext('2d')!
+  const radar = createRadar(street,x0,z0,span)
   let size = 0, density = 1, drawn = '', red = ''
 
   /** Everything that does not move. */
@@ -70,15 +75,18 @@ export function createMinimap(canvas: HTMLCanvasElement, { roads, map }: SceneDa
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', print)
 
   return {
-    update(x: number, z: number, heading: number) {
+    update(x: number, z: number, heading: number, route: Point[] = [], patrols: Patrol[] = []) {
       if (!size) return
-      const at = [((x - x0) / span) * size, ((z - z0) / span) * size], state = [at[0].toFixed(1), at[1].toFixed(1), heading.toFixed(2)].join()
-      if (state === drawn) return
-      drawn = state
-      live.setTransform(1, 0, 0, 1, 0, 0)
-      live.clearRect(0, 0, canvas.width, canvas.height)
-      live.drawImage(paper, 0, 0)
-      live.setTransform(density, 0, 0, density, at[0] * density, at[1] * density)
+      const local = route.length || patrols.length || z > 1280
+      const at = local ? [size/2,size/2] : [(x-x0)*size/span,(z-z0)*size/span]
+      const state = [at[0].toFixed(1),at[1].toFixed(1),heading.toFixed(2)].join()
+      if (!local && state === drawn) return
+      drawn = local ? '' : state
+      live.setTransform(density,0,0,density,0,0)
+      live.clearRect(0,0,size,size)
+      if (local) radar(live,size,{x,z},route,patrols)
+      else live.drawImage(paper,0,0,size,size)
+      live.translate(at[0],at[1])
       live.rotate(heading)
       const k = size > 160 ? 1 : 0.85
       live.scale(k, k)

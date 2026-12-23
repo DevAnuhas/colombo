@@ -3,7 +3,7 @@ import { QUALITY } from '../quality'
 import type { Collision } from '../ride/Collision'
 import type { Fields } from '../world/surfaces'
 import { MIRRORED } from '../world/water'
-import type { DecodedMesh, DecodedTile, DecodeReply, DecodeRequest, Manifest, MeshKind, TileRef } from './format'
+import type { DecodedMesh, DecodedTile, DecodeReply, DecodeRequest, Manifest, MeshKind, Override, TileRef } from './format'
 
 const LOAD_RADIUS = QUALITY.tiles // metres from the player to the nearest edge of a tile
 const MAX_TILES = QUALITY.maxTiles // a full radius is about three quarters of this; the rest is the LRU tail
@@ -38,6 +38,7 @@ export class TileStreamer {
     private readonly baseUrl: string,
     private readonly fields: Fields,
     private readonly renderer: WebGLRenderer,
+    private readonly overrides: Override[] = [],
   ) {
     this.worker.onmessage = ({ data }: MessageEvent<DecodeReply>) => {
       this.inFlight.delete(data.id)
@@ -95,7 +96,7 @@ export class TileStreamer {
   private request(id: string, file: string) {
     if (this.inFlight.has(id) || performance.now() < (this.retryAt.get(id) ?? 0)) return
     this.inFlight.add(id)
-    this.send({ id, url: new URL(`${file}?v=${this.manifest.rev}`, this.baseUrl).href })
+    this.send({ id, overrides: this.overrides, url: new URL(`${file}?v=${this.manifest.rev}`, this.baseUrl).href })
   }
 
   private send(message: DecodeRequest) { this.worker.postMessage(message) }

@@ -12,7 +12,7 @@ const RUBBER: Finish = { color: '#121213', rough: 0.92 }
 const ALLOY: Finish = { color: '#b9bdbf', rough: 0.3, metal: 0.8 }
 const HEAD: Finish = { color: '#fff4dc', rough: 0.1, glow: 1 }, TAIL: Finish = { color: '#b0140c', rough: 0.2, glow: 2 }, AMBER: Finish = { color: '#ff8a1c', rough: 0.25, glow: 3 }
 
-function wheel(m: Model, x: number, z: number, r: number, wide: number) {
+export function wheel(m: Model, x: number, z: number, r: number, wide: number) {
   const s = Math.sign(x), turn: P3 = [0, 0, Math.PI / 2]
   m.add(m.torus(r - wide * 0.32, wide * 0.36, 8, 20), RUBBER, [x, r, z], [0, Math.PI / 2, 0], [1, 1, 1.35])
   m.cylinder(r * 0.66, r * 0.66, wide * 0.8, [x, r, z], ALLOY, turn, 14).cylinder(r * 0.4, r * 0.5, 0.03, [x + s * wide * 0.41, r, z], BLACK, turn, 10)
@@ -25,7 +25,7 @@ const cabin = (z: number, sill: number, top: number, low: number, high: number):
 }
 
 /** Small hatchback, the kind half of Colombo drives. */
-function hatch(coarse: boolean) {
+export function hatch(coarse: boolean, rolling = false) {
   const m = new Model(coarse), W = 1.66
   m.loft([[-1.86, 1.28, 0.34, 0.6, 0.12], [-1.78, 1.5, 0.27, 0.72, 0.15], [-1.3, W, 0.22, 0.86, 0.16], [-0.8, W, 0.2, 0.94, 0.14], [0.9, W, 0.2, 0.97, 0.13], [1.55, 1.62, 0.24, 0.98, 0.15], [1.78, 1.52, 0.32, 0.94, 0.16], [1.84, 1.38, 0.4, 0.86, 0.14]]
     .map(([z, w, y0, y1, r]) => rounded(w, y0, y1, z, r, 4)), PAINT)
@@ -35,15 +35,15 @@ function hatch(coarse: boolean) {
     m.tube([[s * 0.75, 0.93, -0.95], [s * 0.625, 1.38, -0.38], [s * 0.63, 1.46, 0.2], [s * 0.62, 1.44, 1.0], [s * 0.6, 1.34, 1.42], [s * 0.7, 0.96, 1.72]], 0.034, PAINT, 6, 22)
     for (const z of [0.12, 0.98]) m.tube([[s * 0.785, 0.95, z], [s * 0.635, 1.44, z + 0.02]], 0.032, BLACK, 5, 2)
     m.box([0.02, 0.02, 1.7], [s * 0.832, 0.62, 0.05], BLACK).box([0.12, 0.1, 0.16], [s * 0.89, 0.99, -0.62], PAINT)
-    m.box([0.34, 0.13, 0.08], [s * 0.53, 0.67, -1.77], HEAD, [0.35, s * -0.3, 0]).box([0.15, 0.24, 0.06], [s * 0.64, 0.78, 1.79], TAIL)
-    for (const z of [-1.18, 1.16]) { m.cylinder(0.36, 0.36, 0.05, [s * 0.815, 0.32, z], BLACK, [0, 0, Math.PI / 2], 18); wheel(m, s * 0.76, z, 0.29, 0.19) }
+    m.box([0.34, 0.13, 0.08], [s * 0.53, 0.67, -1.77], HEAD, [0.35, s * -0.3, 0]).box([0.29, 0.145, 0.08], [s * 0.555, 0.785, 1.823], TAIL, [0, s * 0.19, 0])
+    for (const z of [-1.18, 1.16]) { m.cylinder(0.36, 0.36, 0.05, [s * 0.815, 0.32, z], BLACK, [0, 0, Math.PI / 2], 18); if (!rolling) wheel(m, s * 0.76, z, 0.29, 0.19) }
   }
   m.box([0.86, 0.12, 0.05], [0, 0.44, -1.84], BLACK).box([0.5, 0.1, 0.02], [0, 0.58, -1.862], { color: '#f3f3ee', rough: 0.5 }).box([0.5, 0.1, 0.02], [0, 0.6, 1.85], { color: '#efc42a', rough: 0.5 }).box([1.3, 0.1, 0.06], [0, 0.38, 1.82], BLACK)
   return m.build()
 }
 
 /** One-box van, white more often than not. */
-function van(coarse: boolean) {
+export function van(coarse: boolean, rolling = false) {
   const m = new Model(coarse), W = 1.7
   m.loft([[-2.2, 1.4, 0.36, 0.78, 0.14], [-2.12, 1.6, 0.3, 0.98, 0.16], [-1.85, W, 0.26, 1.12, 0.14], [2.1, W, 0.26, 1.12, 0.12], [2.22, 1.62, 0.34, 1.1, 0.12]].map(([z, w, y0, y1, r]) => rounded(w, y0, y1, z, r, 4)), PAINT)
   m.loft([cabin(-1.98, 1.06, 1.1, 1.6, 1.54), cabin(-1.42, 1.08, 1.78, 1.66, 1.44), cabin(2.06, 1.08, 1.82, 1.66, 1.46), cabin(2.2, 1.08, 1.7, 1.62, 1.44)], GLASS, { smooth: false })
@@ -52,14 +52,14 @@ function van(coarse: boolean) {
     m.tube([[s * 0.8, 1.08, -1.94], [s * 0.73, 1.76, -1.42], [s * 0.735, 1.8, 0], [s * 0.735, 1.8, 2.06], [s * 0.8, 1.1, 2.18]], 0.05, PAINT, 6, 18)
     for (const z of [-0.72, 0.62, 2.0]) m.box([0.05, 0.78, 0.13], [s * 0.785, 1.45, z], PAINT, [0, 0, s * 0.135])
     m.box([0.1, 0.18, 0.12], [s * 0.98, 1.24, -1.62], BLACK).box([0.32, 0.17, 0.06], [s * 0.6, 0.86, -2.13], HEAD, [0.2, s * -0.25, 0]).box([0.1, 0.36, 0.05], [s * 0.72, 0.86, 2.215], TAIL)
-    for (const z of [-1.3, 1.35]) { m.cylinder(0.4, 0.4, 0.05, [s * 0.835, 0.34, z], BLACK, [0, 0, Math.PI / 2], 18); wheel(m, s * 0.77, z, 0.32, 0.2) }
+    for (const z of [-1.3, 1.35]) { m.cylinder(0.4, 0.4, 0.05, [s * 0.835, 0.34, z], BLACK, [0, 0, Math.PI / 2], 18); if (!rolling) wheel(m, s * 0.77, z, 0.32, 0.2) }
   }
   m.box([1.0, 0.14, 0.04], [0, 0.62, -2.2], BLACK).box([0.5, 0.11, 0.02], [0, 0.45, -2.215], { color: '#f3f3ee', rough: 0.5 }).box([0.5, 0.11, 0.02], [0, 0.72, 2.235], { color: '#efc42a', rough: 0.5 }).box([1.5, 0.12, 0.08], [0, 0.36, 2.22], BLACK)
   return m.build()
 }
 
 /** Red CTB bus: 11 m, two doors on the kerb side, open sliding windows, black skirt. */
-function bus(coarse: boolean) {
+export function bus(coarse: boolean, rolling = false) {
   const m = new Model(coarse), W = 2.46, RED: Finish = { color: '#b5121b', rough: 0.32 }, CREAM: Finish = { color: '#f0dfae', rough: 0.4 }, SILVER: Finish = { color: '#b9bcbd', rough: 0.35, metal: 0.6 }
   m.loft([[-5.5, 2.2, 0.42, 1.36, 0.12], [-5.42, W, 0.36, 1.42, 0.12], [5.36, W, 0.36, 1.42, 0.1], [5.46, 2.36, 0.42, 1.4, 0.1]].map(([z, w, y0, y1, r]) => rounded(w, y0, y1, z, r, 4)), RED)
   m.loft([[-5.4, 2.28], [-5.3, 2.36], [5.3, 2.36], [5.4, 2.3]].map(([z, w]) => rounded(w, 1.38, 2.5, z, 0.05)), GLASS)
@@ -68,7 +68,7 @@ function bus(coarse: boolean) {
     m.box([0.03, 0.13, 10.7], [s * 1.235, 1.3, 0], CREAM).box([0.03, 0.05, 10.7], [s * 1.237, 1.12, 0], { color: '#f2b91c', rough: 0.4 }).box([0.035, 0.12, 10.6], [s * 1.232, 0.42, 0], BLACK)
     for (let i = 0; i <= 8; i++) m.box([0.05, 1.1, i % 8 ? 0.09 : 0.22], [s * 1.215, 1.93, -5.2 + i * 1.3], RED)
     for (let i = 0; i < 8; i++) m.box([0.03, 0.035, 1.22], [s * 1.2, 2.02, -4.55 + i * 1.3], SILVER)
-    for (const z of [-3.5, 2.7]) { m.cylinder(0.6, 0.6, 0.06, [s * 1.215, 0.5, z], BLACK, [0, 0, Math.PI / 2], 20); wheel(m, s * 1.1, z, 0.5, 0.3) }
+    for (const z of [-3.5, 2.7]) { m.cylinder(0.6, 0.6, 0.06, [s * 1.215, 0.5, z], BLACK, [0, 0, Math.PI / 2], 20); if (!rolling) wheel(m, s * 1.1, z, 0.5, 0.3) }
     m.cylinder(0.12, 0.12, 0.05, [s * 0.86, 0.86, -5.49], HEAD, [Math.PI / 2, 0, 0], 16).cylinder(0.075, 0.075, 0.05, [s * 0.56, 0.86, -5.49], AMBER, [Math.PI / 2, 0, 0], 12)
     m.box([0.13, 0.3, 0.05], [s * 1.02, 0.95, 5.47], TAIL).box([0.13, 0.12, 0.05], [s * 1.02, 0.7, 5.47], AMBER)
     m.tube([[s * 1.1, 2.6, -5.42], [s * 1.36, 2.5, -5.66], [s * 1.38, 2.3, -5.66]], 0.018, BLACK, 5).box([0.2, 0.36, 0.05], [s * 1.38, 2.1, -5.66], BLACK)
@@ -82,7 +82,7 @@ function bus(coarse: boolean) {
 }
 
 /** Destination boards and fleet lettering, on planes laid over the bus. */
-function lettering() {
+export function lettering() {
   const canvas = document.createElement('canvas')
   canvas.width = 512
   canvas.height = 256
@@ -112,7 +112,7 @@ function lettering() {
   return new MeshStandardMaterial({ map: t, roughness: 0.45, alphaTest: 0.35, transparent: true })
 }
 
-function busBoards() {
+export function busBoards() {
   const board = (v0: number, v1: number, w: number, h: number, at: P3, yaw: number) => {
     const g: BufferGeometry = new PlaneGeometry(w, h), uv = g.attributes.uv
     for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - (v1 + uv.getY(i) * (v0 - v1)))

@@ -54,6 +54,14 @@ export class Fields {
     return u < 0 || v < 0 || u > this.size - 1 || v > this.size - 1 ? 0 : riseAt(this.lifted, this.size, u, v)
   }
 
+  /** Reject candidate sidewalk spawns inside footprints, across a shore or in the carriageway. */
+  sidewalk(x: number, z: number) {
+    const i = Math.round((x - this.x0) / FIELD_STEP), j = Math.round((z - this.z0) / FIELD_STEP)
+    if (i < 0 || j < 0 || i >= this.size || j >= this.size) return false
+    const k = (j * this.size + i) * 4
+    return this.data[k] > 10 && (this.data[k + 2] < 80 || this.rise(x, z) > 0.2) && this.height(x, z) > 0.08
+  }
+
   /** Height above the street: the pavement stands 12 cm above the carriageway, with the kerb rounded off for the wheels. */
   height(x: number, z: number) {
     const u = (x - this.x0) / FIELD_STEP, v = (z - this.z0) / FIELD_STEP, i = Math.floor(u), j = Math.floor(v)

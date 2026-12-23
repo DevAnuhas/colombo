@@ -1,0 +1,146 @@
+:root {
+  --ink: #eff8fb;
+  --panel: rgb(10 20 30 / 86%);
+  --glass: rgb(12 23 33 / 72%);
+  --paper: #091b24;
+  --line: #f1fffa30;
+  --tuk: #f2383e;
+  --map-land: #23303ae6;
+  --map-green: #294d43;
+  --map-water: #10506a;
+  --map-side: #4a5962;
+  --map-edge: #12242c;
+  --map-road: #a2b6bd;
+  --map-pin: #ffca65;
+  --map-text: #f5f9f9;
+  --map-halo: #13252e;
+  --accent: #71f2cd;
+}
+#hud {
+  --top: max(22px, env(safe-area-inset-top));
+  --bottom: max(20px, env(safe-area-inset-bottom));
+  --left: max(24px, env(safe-area-inset-left));
+  --right: max(24px, env(safe-area-inset-right));
+  --map: clamp(164px, 24vh, 224px);
+  font: 600 13px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+#hud [hidden], .loading #hud > :not(.hint,.credit) { display: none }
+.loading body { background: #142430 }
+.loading .hint { top: 50%; bottom: auto; font-size: 16px }
+#hud :where(button, a) { pointer-events: auto; cursor: pointer; touch-action: manipulation }
+#hud button {
+  color: inherit; border: 0; background: none; font: inherit; display: flex;
+  align-items: center; gap: 7px; border-radius: 8px; padding: 0 12px;
+  min-height: 36px; justify-content: center; white-space: nowrap;
+}
+#hud :where(.wallet,.settings,.jobs,.objective,.map,.hint,.guide,.notice,.radar) {
+  border-radius: 11px; border: 1px solid #ffffff30; background: var(--panel);
+  box-shadow: 0 3px 14px #06111c25;
+}
+.wallet, .settings, .jobs { display: flex; align-items: center; padding: 3px }
+#hud button[aria-pressed=true] { color: var(--paper); background: var(--accent) }
+@media (hover:hover) {
+  #hud button:hover { background: #ffffff22; color: white }
+}
+#hud button:active { scale: 0.96 }
+.wallet { left: var(--left); top: var(--top); min-height: 44px; padding: 0 15px; gap: 7px }
+.wallet span, #hud small { font-size: 11px; font-weight: 750; color: var(--accent); letter-spacing: 1.25px; text-transform: uppercase }
+.wallet strong { font-size: 21px; min-width: 23px }
+.heat { font-size: 19px; letter-spacing: 2px; line-height: 20px; padding-left: 12px; border-left: 1px solid #ffffff38; color: #73818a }
+.heat i { color: #ffca59; font-style: normal }
+.settings { right: var(--right); top: var(--top) }
+#time svg { color: #ffcc67 }
+#quality svg { color: var(--accent) }
+#hud #sound { padding: 0 9px }
+#hud .speed {
+  right: var(--right); left: auto; bottom: calc(var(--bottom) + 100px); top: auto;
+  text-align: right; text-shadow: 0 2px 7px #000,0 0 3px #000;
+  color: white; font-size: 12px; text-transform: uppercase; padding: 0;
+  background: none; height: auto; letter-spacing: 0.5px;
+}
+.speed small { display: block; line-height: 16px }
+#hud .speed b { line-height: 1; font-size: 48px; font-style: italic; font-weight: 850; letter-spacing: -1.5px; margin-right: 4px }
+.jobs { right: var(--right); bottom: calc(var(--bottom) + 40px) }
+.jobs svg { color: #ffcc67 }
+.jobs [aria-pressed=true] svg { color: inherit }
+#hud .credit { padding: 4px 7px; font-size: 10px; font-weight: 500; background: var(--glass); border-radius: 6px }
+.map { outline: 2px solid #e0f5ff50; outline-offset: -2px }
+#hud .hint, .guide, .objective, .notice { left: 50%; translate: -50% 0; width: max-content; max-width: calc(100% - 32px); text-align: center }
+#hud .hint, .guide { bottom: var(--bottom); top: auto; padding: 10px 15px 10px 5px; font-size: 12px }
+.guide em { font-style: normal }
+.guide b { font-weight: inherit }
+.guide.driven, .actions, #hud .restart, .touch .guide, #hud .pedals button { display: none }
+kbd { display: inline-block; font-size: 11px; font-weight: 700; font-family: inherit; line-height: 18px; margin: 0 3px 0 10px; border-radius: 4px; padding: 0 5px; background: #ffffff1c; color: var(--accent); border: 1px solid #ffffff33 }
+#hud .objective { top: var(--top); padding: 10px 21px; border-bottom: 2px solid var(--accent) }
+.objective strong { display: block; font-size: 16px; margin-top: 2px }
+.notice { top: calc(var(--top) + 78px); padding: 9px 15px }
+.radar { left: var(--left); top: calc(var(--top) + 51px); padding: 7px 11px; background: #942134ed !important }
+@media (max-width: 1090px) {
+  #hud .objective { top: calc(var(--top) + 55px) }
+  .notice { top: calc(var(--top) + 132px) }
+  .radar { top: auto; bottom: calc(var(--bottom) + var(--map) + 10px) }
+  #hud .guide, #hud .hint { bottom: calc(var(--bottom) + 40px) }
+}
+@media (max-width: 900px) {
+  :root:not(.touch) #hud .hint { top: calc(var(--top) + 55px); bottom: auto }
+  .guide { display: none }
+}
+.touch #hud {
+  --top: max(10px,env(safe-area-inset-top));
+  --left: max(12px,env(safe-area-inset-left));
+  --right: max(12px,env(safe-area-inset-right));
+  --bottom: max(9px,env(safe-area-inset-bottom));
+  --map: clamp(102px,32vmin,158px);
+  --pad: clamp(112px,33vmin,152px);
+  --go: clamp(68px,20vmin,88px);
+  --foot: calc(var(--bottom) + 30px);
+}
+.touch #hud .settings, .touch #hud .wallet { height: 42px; min-height: 0; gap: 3px }
+.touch #hud .settings button { padding: 0 7px; font-size: 11px; gap: 4px }
+.touch #hud .wallet { padding: 0 9px; gap: 4px }
+.touch #hud .wallet strong { font-size: 16px; min-width: 12px }
+.touch #hud .heat { letter-spacing: 0; padding-left: 5px; font-size: 15px }
+.touch #hud .wallet span { font-size: 10px; letter-spacing: 0.5px }
+.touch #hud .objective, .touch #hud .hint { top: calc(var(--top) + 51px); bottom: auto; padding: 7px 12px }
+.touch #hud .hint { font-size: 11px }
+.touch #hud .objective strong { font-size: 14px }
+.touch #hud .notice { top: calc(var(--top) + 115px) }
+.touch #hud .actions, .touch #hud .restart, .touch #hud .pedals button { display: flex }
+.touch #hud .restart { bottom: calc(var(--foot) + var(--go) + 138px); width: 40px; height: 40px; padding: 0; border-radius: 50%; background: var(--glass) }
+.touch #hud .actions { right: var(--right); bottom: calc(var(--foot) + var(--go) + 12px); gap: 7px }
+.touch #hud .actions button { background: var(--panel); height: 44px; min-width: 64px; border: 1px solid var(--line); border-radius: 24px }
+.touch #hud .pedals button { background: var(--glass); border-radius: 50%; border: 1px solid #ffffff66; touch-action: none }
+.touch #hud .pedals [data-pedal=go] { color: var(--paper); background: var(--accent); font-weight: 800; font-size: 17px }
+.touch #hud .speed { right: calc(var(--right) + 49px); bottom: calc(var(--foot) + var(--go) + 138px); font-size: 10px }
+.touch #hud .speed b { font-size: 27px }
+.touch #hud .speed small { font-size: 9px }
+.touch #hud .jobs { bottom: calc(var(--foot) + var(--go) + 72px) }
+.touch #hud .jobs button { padding: 0 9px; font-size: 12px; gap: 4px; min-height: 37px }
+.touch #hud .pad { bottom: calc(var(--foot) + var(--map) + 13px); border: 1px solid #ffffff50; height: 66px; padding: 0 7px }
+.touch #hud .pad i { width: 46px; height: 46px; margin-left: -23px; background: var(--accent) }
+.touch #hud .radar { bottom: calc(var(--foot) + var(--map) + 88px); font-size: 11px }
+.touch #hud .credit { font-size: 9px; text-align: center; left: var(--left); width: fit-content; margin: auto }
+@media (max-width: 414px) {
+  .touch #hud .wallet { padding: 0 6px }
+  .touch #hud .wallet strong { font-size: 14px }
+  .touch #hud .settings #quality svg { display:none }
+  .touch #hud .settings button { padding: 0 5px }
+}
+@media (max-width: 374px) {
+  .touch #hud .wallet { flex-wrap:wrap; width:100px; align-content:center; justify-content:center; column-gap:4px; row-gap:0 }
+  .touch #hud .heat { border:0; width:100%; padding:0; text-align:center; font-size:14px; line-height:15px; letter-spacing:3px }
+}
+@media (max-width: 389px) {
+  .touch #hud .settings button { padding: 0 5px }
+  .touch #hud .settings svg:not(#sound svg) { display: none }
+  .touch #hud .credit { font-size: 8px }
+}
+@media (orientation:landscape) and (max-height: 530px) {
+  .touch #hud { --map: 94px; --go: 64px; --pad: 124px }
+  .touch #hud .pad { left: calc(var(--left) + var(--map) + 14px); bottom: var(--foot) }
+  .touch #hud .radar { bottom: calc(var(--foot) + var(--map) + 9px) }
+  .touch #hud .jobs { bottom: calc(var(--foot) + var(--go) + 60px) }
+  .touch #hud .speed, .touch #hud .restart { bottom: calc(var(--foot) + var(--go) + 114px) }
+}
+.guide.foot .driving-only, .guide:not(.foot) .foot-only { display:none }

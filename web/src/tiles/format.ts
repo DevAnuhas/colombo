@@ -1,23 +1,32 @@
 /** Shapes shared by the pipeline output, the decode worker and the streamer. */
 
-export interface TileRef { id: string; tx: number; tz: number; bytes: number; buildings: number }
+export interface TileRef { id: string; tx: number; tz: number; bytes: number }
 
 export interface Manifest {
   rev: string
   tileSize: number
+  /** Distance-field samples along one side of a tile. */
+  samples: number
   grid: { x0: number; z0: number; n: number }
   spawn: { x: number; z: number; heading: number }
+  heroes: Record<'lotus_tower' | 'seema_malaka', [x: number, z: number]>
   base: { file: string; bytes: number }
+  scene: { file: string; bytes: number }
   tiles: TileRef[]
 }
 
-export type MeshKind = 'buildings' | 'ground' | 'water' | 'marks'
+/** `buildings` is the silhouette; `relief` is street-level detail, built only for tiles close to the player. */
+export type MeshKind = 'buildings' | 'relief' | 'ground' | 'water' | 'marks'
 
 export interface DecodedMesh {
   scale: number
+  /** x, y, z and the building top. */
   pos: Int16Array<ArrayBuffer>
-  nrm: Int8Array<ArrayBuffer>
+  /** Normal and building seed. Flat ground has none. */
+  nrm?: Int8Array<ArrayBuffer>
+  /** Paint and surface class. */
   col: Uint8Array<ArrayBuffer>
+  /** Metres along and up (or wall length) in 2 cm units, then two free channels. Kit meshes only. */
   uv?: Uint16Array<ArrayBuffer>
   idx: Uint16Array<ArrayBuffer> | Uint32Array<ArrayBuffer>
   /** Bounding sphere in quantised units: x, y, z, radius. */
@@ -30,7 +39,9 @@ export interface DecodedTile {
   /** Collision segments in world metres: x0, z0, x1, z1 repeated. */
   walls: Float32Array<ArrayBuffer>
   shore: Float32Array<ArrayBuffer>
+  /** Interleaved distance fields, `samples` squared times four. */
+  fields?: Uint8Array<ArrayBuffer>
 }
 
-export interface DecodeRequest { id: string; url: string }
-export type DecodeReply = { id: string; tile: DecodedTile } | { id: string; error: string }
+export type DecodeRequest = { id: string; url: string } | { id: string; relief: true } | { id: string; forget: true }
+export type DecodeReply = { id: string; tile: DecodedTile } | { id: string; relief: DecodedMesh | null } | { id: string; error: string }

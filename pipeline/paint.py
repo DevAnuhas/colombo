@@ -20,9 +20,9 @@ KIOSK = ["#2f8fb5", "#e0a02f", "#3f9a68", "#c8503c", "#efe6d0", "#d27a98", "#efe
 NAMED = {"silver": "#b8bcc0", "white": "#eeeeea", "fuchsia": "#a8407c", "green": "#5d8a5f", "gold": "#c9a13b", "blue": "#4a6f9c"}
 # Keep in sync with web/src/kit/styles.ts.
 # 0 is a footprint that only collides: its model is drawn by the app.
-STYLE = {"plaster": 1, "glass": 2, "ribbon": 3, "shop": 4, "shed": 5, "colonial": 6, "balcony": 7, "brick": 8, "stall": 9}
+STYLE = {"plaster": 1, "glass": 2, "ribbon": 3, "shop": 4, "shed": 5, "colonial": 6, "balcony": 7, "stall": 8}
 WALL = {"plaster": PLASTER, "glass": GLASS, "ribbon": CONCRETE, "shop": FADED, "shed": SHED, "colonial": CREAM, "balcony": BALCONY,
-        "brick": ["#b23a36"], "stall": KIOSK}
+        "stall": KIOSK}
 FLAT, TILED, SHEETED, BARE = 0, 1, 2, 3  # roof kinds: slab with parapet, pitched tile, pitched sheet, slab without parapet
 
 STALL_ROOF = ["#c9d2d4", "#a83e32", "#2f6f9c", "#3b7f56"]

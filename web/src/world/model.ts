@@ -1,6 +1,6 @@
 /** Small multi-material models baked into one geometry: colour and finish live on the vertices, so one draw call is enough. */
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, Euler, Matrix4, MeshStandardMaterial, PlaneGeometry, Quaternion, ShaderMaterial, SphereGeometry, TorusGeometry, TubeGeometry, Vector3,
+  BoxGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, Euler, Matrix4, MeshStandardMaterial, PlaneGeometry, Quaternion, ShaderMaterial, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3,
   type IUniform,
 } from 'three'
 import { NOISE, NOISE_MAP } from './atmosphere'
@@ -13,7 +13,14 @@ export interface Finish {
   glow?: 0 | 1 | 2 | 3 | 4 | 5
   /** Multiplied by the instance colour. */
   paint?: boolean
+  /** Red and white painted brick instead of `color`. */
+  brick?: { pattern: keyof typeof BRICK; map?: BrickMap }
 }
+/** Patterns of the Red Mosque, one unit of x per red and white pair and one unit of y per course. Keep in sync with `brickwork` below. */
+export const BRICK = { stripe: 0, checker: 1, spiral: 2, jagged: 3, scales: 4, drops: 5 } as const
+/** Pattern coordinates of a vertex from its position, normal and texture coordinate, all before `Model.frame`. */
+export type BrickMap = (p: Vector3, n: Vector3, uv: Vector2) => [number, number]
+const onWall: BrickMap = (p, n) => [(Math.abs(n.x) > Math.abs(n.z) ? p.z : p.x) / 0.66, p.y / 0.22]
 type P3 = [number, number, number]
 
 export class Model {
@@ -21,20 +28,35 @@ export class Model {
   private readonly nrm: number[] = []
   private readonly tone: number[] = []
   private readonly finish: number[] = []
+  private readonly idx: number[] = []
+  private frame = new Matrix4()
 
   /** `coarse` halves the roundness of everything, for copies seen from afar. */
   constructor(private readonly coarse = false) {}
 
+  /** Everything `draw` adds is placed in this frame, on top of the current one. */
+  inside(frame: Matrix4, draw: () => void) {
+    const outer = this.frame
+    this.frame = outer.clone().multiply(frame)
+    draw()
+    this.frame = outer
+    return this
+  }
   add(source: BufferGeometry, f: Finish, at: P3 = [0, 0, 0], turn: P3 = [0, 0, 0], scale: P3 = [1, 1, 1]) {
-    const g = source.index ? source.toNonIndexed() : source
+    const g = source, first = this.pos.length / 3
     g.applyMatrix4(new Matrix4().compose(new Vector3(...at), new Quaternion().setFromEuler(new Euler(...turn)), new Vector3(...scale)))
     const c = new Color(f.color), n = g.attributes.position.count
+    if (f.brick) {
+      const { position, normal, uv } = g.attributes, map = f.brick.map ?? onWall
+      const p = new Vector3(), d = new Vector3(), t = new Vector2()
+      for (let i = 0; i < n; i++) this.tone.push(...map(p.fromArray(position.array, i * 3), d.fromArray(normal.array, i * 3), uv ? t.fromArray(uv.array, i * 2) : t), BRICK[f.brick.pattern])
+    } else for (let i = 0; i < n; i++) this.tone.push(c.r, c.g, c.b)
+    g.applyMatrix4(this.frame)
+    if (g.index) for (const i of g.index.array) this.idx.push(first + i)
+    else for (let i = 0; i < n; i++) this.idx.push(first + i)
     for (const v of g.attributes.position.array) this.pos.push(v)
     for (const v of g.attributes.normal.array) this.nrm.push(v)
-    for (let i = 0; i < n; i++) {
-      this.tone.push(c.r, c.g, c.b)
-      this.finish.push(f.rough ?? 0.6, f.metal ?? 0, f.glow ?? 0, f.paint ? 1 : 0)
-    }
+    for (let i = 0; i < n; i++) this.finish.push(f.rough ?? 0.6, f.metal ?? 0, f.brick ? 6 : f.glow ?? 0, f.paint ? 1 : 0)
     return this
   }
   torus(r: number, tube: number, sides: number, around: number) { return new TorusGeometry(r, tube, this.round(sides), this.round(around)) }
@@ -75,6 +97,7 @@ export class Model {
     g.setAttribute('normal', new BufferAttribute(new Float32Array(this.nrm), 3))
     g.setAttribute('tone', new BufferAttribute(new Float32Array(this.tone), 3))
     g.setAttribute('finish', new BufferAttribute(new Float32Array(this.finish), 4))
+    g.setIndex(this.idx)
     g.computeBoundingSphere()
     return g
   }
@@ -88,6 +111,31 @@ export function rounded(w: number, y0: number, y1: number, z: number, r: number,
   return out
 }
 
+/** Box-filtered, so the patterns stay crisp up close and fade to their mean far away instead of shimmering. */
+const BRICKWORK = /* glsl */ `
+  float halves(float x, float w) { // 1 on the first half of every unit
+    float a = x - 0.5 * w, b = x + 0.5 * w;
+    return clamp((floor(b) * 0.5 + min(fract(b), 0.5) - floor(a) * 0.5 - min(fract(a), 0.5)) / w, 0.0, 1.0);
+  }
+  float course(int pattern, float x, float w, float row) {
+    if (pattern == 1) return halves(x + 0.5 * mod(row, 2.0), w);
+    if (pattern == 2) return halves(x + 0.25 * row, w);
+    return halves(x + 0.25 * abs(mod(row, 8.0) - 4.0), w);
+  }
+  float brickwork(int pattern, vec2 q) {
+    vec2 w = max(fwidth(q), vec2(1e-3));
+    if (pattern == 0) return halves(q.y * 0.5, w.y * 0.5);
+    if (pattern >= 4) { // white tongues on red: overlapping scales, or one long drop per unit
+      float row = pattern == 4 ? floor(q.y) : 0.0;
+      vec2 f = vec2(fract(q.x + 0.5 * mod(row, 2.0)) - 0.5, q.y - row);
+      float shape = pattern == 4 ? 0.37 * sqrt(clamp(f.y * 1.9 - 0.12, 0.0, 1.0)) * step(f.y, 0.93) : 0.4 * pow(clamp(f.y, 0.0, 1.0), 0.55) * pow(clamp(1.0 - f.y, 0.0, 1.0), 0.8) * 1.75;
+      return mix(clamp((shape - abs(f.x)) / w.x + 0.5, 0.0, 1.0), 0.5, smoothstep(0.35, 0.9, max(w.x, pattern == 4 ? w.y : 0.0)));
+    }
+    float lower = floor(q.y - 0.5 * w.y), upper = floor(q.y + 0.5 * w.y);
+    float share = lower == upper ? 1.0 : clamp((q.y + 0.5 * w.y - upper) / w.y, 0.0, 1.0);
+    return mix(mix(course(pattern, q.x, w.x, lower), course(pattern, q.x, w.x, upper), share), 0.5, smoothstep(0.7, 1.6, w.y));
+  }`
+
 /** `brake` drives the tail lamps of whatever uses this material. */
 export function modelMaterial(brake: IUniform<number> = { value: 0 }, doubleSided = false) {
   const material = new MeshStandardMaterial(doubleSided ? { side: 2 } : {})
@@ -98,7 +146,7 @@ export function modelMaterial(brake: IUniform<number> = { value: 0 }, doubleSide
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTone = tone; vFinish = finish; vLocal = position; vFace = normal;')
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uBrake;\nvarying vec3 vTone;\nvarying vec4 vFinish;\nvarying vec3 vLocal;\nvarying vec3 vFace;')
-      .replace('#include <clipping_planes_pars_fragment>', `#include <clipping_planes_pars_fragment>\n${NOISE}`)
+      .replace('#include <clipping_planes_pars_fragment>', `#include <clipping_planes_pars_fragment>\n${NOISE}\n${BRICKWORK}`)
       .replace('#include <color_fragment>', /* glsl */ `
         diffuseColor.rgb = vTone;
         int lamp = int(vFinish.z + 0.5);
@@ -112,6 +160,9 @@ export function modelMaterial(brake: IUniform<number> = { value: 0 }, doubleSide
         } else if (lamp == 5) {
           float n = fbm(vLocal.xz * 2.6 + vLocal.y * 1.9), m = noise(vLocal.zy * 9.0 + vLocal.x * 7.0);
           diffuseColor.rgb *= 0.45 + 0.85 * n + 0.32 * m;
+        } else if (lamp == 6) { // the tone carries pattern coordinates here
+          diffuseColor.rgb = mix(vec3(0.235, 0.017, 0.021), vec3(0.80, 0.73, 0.65), brickwork(int(vTone.z + 0.5), vTone.xy));
+          diffuseColor.rgb *= 0.84 + 0.3 * fbm(vLocal.xz * 0.7 + vLocal.y * vec2(0.5, 0.31));
         }
         #ifdef USE_COLOR
           diffuseColor.rgb *= mix(vec3(1.0), vColor.rgb, vFinish.w);

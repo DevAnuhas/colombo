@@ -1,7 +1,8 @@
-/** The two landmarks of the Beira shot, too particular for the building kit: Lotus Tower and Seema Malaka. */
+/** Landmarks too particular for the building kit: Lotus Tower, Seema Malaka and the Red Mosque. */
 import { Mesh, type Scene } from 'three'
 import type { Manifest } from '../tiles/format'
 import { Model, modelMaterial, type Finish } from './model'
+import { redMosque } from './redMosque'
 import { MIRRORED } from './water'
 
 type P3 = [number, number, number]
@@ -167,4 +168,5 @@ export function addHeroes(scene: Scene, { heroes }: Manifest) {
   }
   stand(lotusTower(), heroes.lotus_tower, 0)
   stand(seemaMalaka(), heroes.seema_malaka, 0.675)
+  stand(redMosque(), heroes.red_mosque, 0)
 }

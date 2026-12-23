@@ -22,7 +22,7 @@ export const placesOf = ({ spawn }: Manifest): Place[] => [
   { slug: 'galle-face', name: 'Galle Face', pin: [75, 426], label: 'below', start: spawn },
   { slug: 'fort', name: 'Fort', sight: 'WTC', pin: [-110, -640], label: 'below', start: at(-353, -466, 55) },
   { slug: 'beira-lake', name: 'Beira Lake', sight: 'Seema Malaka', pin: [1059, 1120], label: 'above', aside: true, start: at(1124.1, 1102, -111) },
-  { slug: 'pettah', name: 'Pettah', sight: 'Red Mosque', pin: [761, -1265], label: 'below', start: at(806, -1238.5, -88) },
+  { slug: 'pettah', name: 'Pettah', sight: 'Red Mosque', pin: [761, -1265], label: 'below', start: at(710, -1308, 141) },
   // As close as the whole tower still fits in the picture.
   { slug: 'lotus-tower', name: 'Lotus Tower', pin: [1471, -3], label: 'above', start: at(1187.8, 726.6, 25) },
 ]

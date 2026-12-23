@@ -2,7 +2,7 @@ osm_id,name,height,note
 w1430312630,Galle Face Hotel,18,4 storeys; mapped as tourism=hotel without a building tag
 w361356333,Malay Sports Club Grounds,0,sports ground tagged building=yes; 0 keeps the record but draws nothing
 w232514810,Colombo Fort Railway Station,10,2 storey terminus
-r20279441,Jami Ul-Alfar (Red Mosque),18,main hall; minarets come with the hero model
+r20279441,Jami Ul-Alfar (Red Mosque),18,main hall; only its footprint is used, the model brings its own heights
 w374793744,Cargills building,20,4 tall colonial storeys
 w262528224,Grand Oriental Hotel,18,4 storeys
 w262531867,Walker Sons & Co,18,4 storeys

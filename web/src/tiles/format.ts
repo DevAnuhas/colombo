@@ -9,7 +9,7 @@ export interface Manifest {
   samples: number
   grid: { x0: number; z0: number; n: number }
   spawn: { x: number; z: number; heading: number }
-  heroes: Record<'lotus_tower' | 'seema_malaka', [x: number, z: number]>
+  heroes: Record<'lotus_tower' | 'seema_malaka' | 'red_mosque', [x: number, z: number]>
   base: { file: string; bytes: number }
   scene: { file: string; bytes: number }
   /** The coarse city beyond the grid, always resident. */

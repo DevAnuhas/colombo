@@ -1,6 +1,6 @@
 /** Facade grammar shared by the geometry kit (worker) and the facade shader, so ledges land on the painted floors. */
 
-export const STYLE = { plaster: 1, glass: 2, ribbon: 3, shop: 4, shed: 5, colonial: 6, balcony: 7, brick: 8, stall: 9 } as const
+export const STYLE = { plaster: 1, glass: 2, ribbon: 3, shop: 4, shed: 5, colonial: 6, balcony: 7, stall: 8 } as const
 
 /** Storey height, ground storey height and window spacing in metres. */
 export const GRAMMAR: Record<number, { floor: number; ground: number; pitch: number }> = {
@@ -11,7 +11,6 @@ export const GRAMMAR: Record<number, { floor: number; ground: number; pitch: num
   [STYLE.shed]: { floor: 9, ground: 9, pitch: 6 },
   [STYLE.colonial]: { floor: 4.3, ground: 4.9, pitch: 3.5 },
   [STYLE.balcony]: { floor: 3.2, ground: 4.6, pitch: 4.4 },
-  [STYLE.brick]: { floor: 5.2, ground: 5.6, pitch: 2.8 },
   [STYLE.stall]: { floor: 3.2, ground: 3.4, pitch: 3.0 },
 }
 

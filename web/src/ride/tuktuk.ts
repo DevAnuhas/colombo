@@ -20,6 +20,9 @@ function arch(z: number, edge: number, crown: number, half: number, bits = 9): P
   })
 }
 
+/** What is under a point: how far a bridge lifts the street, and how much higher the ground is than the street. */
+export interface Ground { rise(x: number, z: number): number; height(x: number, z: number): number }
+
 /** How far forward the front panels stand, how far the nose stands out from them, and how wide they are, by height. */
 const COWL: [y: number, z: number, nose: number, wide: number][] = [
   [0.34, -0.8, 0.02, 0.9], [0.44, -0.85, 0.05, 0.95], [0.53, -0.89, 0.085, 0.98], [0.64, -0.92, 0.11, 1], [0.76, -0.93, 0.12, 1], [0.86, -0.915, 0.115, 1], [0.93, -0.88, 0.09, 0.99], [0.985, -0.82, 0.05, 0.975], [1.02, -0.735, 0.012, 0.96],
@@ -218,12 +221,14 @@ export function createTukTuk() {
 
   return {
     root,
-    pose(s: { x: number; z: number; heading: number; speed: number; steer: number; braking: boolean }, ground: (x: number, z: number) => number, dt: number) {
+    pose(s: { x: number; z: number; heading: number; speed: number; steer: number; braking: boolean }, { height, rise }: Ground, dt: number) {
       time += dt
       const fx = Math.sin(s.heading), fz = -Math.cos(s.heading)
-      const nose = ground(s.x + fx, s.z + fz), left = ground(s.x - fx * 0.82 + fz * 0.57, s.z - fz * 0.82 - fx * 0.57), right = ground(s.x - fx * 0.82 - fz * 0.57, s.z - fz * 0.82 + fx * 0.57)
-      root.position.set(s.x, 0, s.z)
-      root.rotation.y = -s.heading
+      const wheels = [[s.x + fx, s.z + fz], [s.x - fx * 0.82 + fz * 0.57, s.z - fz * 0.82 - fx * 0.57], [s.x - fx * 0.82 - fz * 0.57, s.z - fz * 0.82 + fx * 0.57]]
+      // The street carries the whole vehicle, tilted on the way up a bridge; kerbs move the wheels and work the springs.
+      const [ahead, port, starboard] = wheels.map(([x, z]) => rise(x, z)), [nose, left, right] = wheels.map(([x, z]) => height(x, z))
+      root.position.set(s.x, ahead * 0.45 + (port + starboard) * 0.275, s.z)
+      root.rotation.set(Math.atan2(ahead - (port + starboard) / 2, 1.82), -s.heading, Math.atan2(starboard - port, 1.14), 'YXZ')
       front.pivot.rotation.y = -s.steer
       front.pivot.position.y = WHEEL_RADIUS + nose
       rear[0].pivot.position.y = WHEEL_RADIUS + left

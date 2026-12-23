@@ -76,8 +76,8 @@ export class Scatter {
   }
 }
 
-/** Upright placement: x, y, z, clockwise heading and scale. */
-export function place(out: Float32Array, at: number, x: number, y: number, z: number, heading: number, scale = 1, stretch = 1) {
-  const c = Math.cos(heading) * scale, s = Math.sin(heading) * scale
-  out.set([c, 0, s, 0, 0, scale * stretch, 0, 0, -s, 0, c, 0, x, y, z, 1], at * 16)
+/** Placement as a matrix: x, y, z, clockwise heading and scale; `tilt` lifts the nose. */
+export function place(out: Float32Array, at: number, x: number, y: number, z: number, heading: number, scale = 1, stretch = 1, tilt = 0) {
+  const c = Math.cos(heading) * scale, s = Math.sin(heading) * scale, k = Math.cos(tilt), q = Math.sin(tilt)
+  out.set([c, 0, s, 0, -s * q * stretch, scale * stretch * k, c * q * stretch, 0, -s * k, -q * scale, c * k, 0, x, y, z, 1], at * 16)
 }

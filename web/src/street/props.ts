@@ -77,9 +77,9 @@ export function furnish(scene: Scene, data: SceneData, collision: Collision) {
   const spread = (count: number, put: (out: Float32Array, i: number) => void) => { const out = new Float32Array(count * 16); for (let i = 0; i < count; i++) put(out, i); return out }
 
   const { lamps, stops, bollards, rocks } = data
-  scatters.push(new Scatter(scene, spread(lamps.length / 3, (out, i) => {
-    const [x, z, t] = lamps.slice(i * 3, i * 3 + 3)
-    place(out, i, x / 10, PAVEMENT, z / 10, t * TURN)
+  scatters.push(new Scatter(scene, spread(lamps.length / 4, (out, i) => {
+    const [x, z, t, rise] = lamps.slice(i * 4, i * 4 + 4)
+    place(out, i, x / 10, PAVEMENT + rise / 100, z / 10, t * TURN)
     posts.push(x / 10, z / 10, 0.12)
   }), [{ geometry: lamp(true), material, until: 60 }, { geometry: lamp(false), material, until: 420 }], 5, 4.5))
 

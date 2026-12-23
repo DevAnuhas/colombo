@@ -123,7 +123,7 @@ export class TileStreamer {
     this.collision.add(id, tile.walls, tile.shore)
     const ref = this.manifest.tiles.find((t) => t.id === id)
     if (ref && tile.fields) {
-      const { patch, x, y } = this.fields.write(ref.tx, ref.tz, tile.fields)
+      const { patch, x, y } = this.fields.write(ref.tx, ref.tz, tile.fields, tile.rise)
       this.renderer.copyTextureToTexture(patch, this.fields.texture, null, new Vector2(x, y))
       patch.dispose()
     }

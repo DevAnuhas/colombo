@@ -43,6 +43,8 @@ export interface DecodedTile {
   shore: Float32Array<ArrayBuffer>
   /** Interleaved distance fields, `samples` squared times four. */
   fields?: Uint8Array<ArrayBuffer>
+  /** How far bridge decks lift the ground, in steps of 5 mm on the same samples. Only where there is a bridge. */
+  rise?: Uint8Array<ArrayBuffer>
 }
 
 export type DecodeRequest = { id: string; url: string } | { id: string; relief: true } | { id: string; forget: true }

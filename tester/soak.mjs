@@ -1,6 +1,7 @@
 // Hours of driving without a browser: ambient traffic around a parked and a moving player, then random drives into
-// everything. Fails on vehicles that overlap or jam, and on a tuk-tuk that gets stuck.
-// Usage: pnpm soak [traffic|drives]
+// everything, then a trip over every bridge. Fails on vehicles that overlap or jam, on a tuk-tuk that gets stuck, and
+// on a deck that is not a smooth, clear road.
+// Usage: pnpm soak [traffic|drives|bridges]
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { inflateRawSync } from 'node:zlib'
@@ -18,11 +19,11 @@ globalThis.postMessage = (reply) => answers.get(reply.id)(reply)
 globalThis.fetch = async (url) => new Response(readFileSync(url))
 
 const load = async (path) => (await runnerImport(`${root}web/src/${path}`, { configFile: false, logLevel: 'error' })).module
-const { Traffic, Collision, Vehicle, PerspectiveCamera, Scene, plantTrees, furnish } = await load('../../tester/soak.modules.ts')
+const { Traffic, Collision, Vehicle, Fields, PerspectiveCamera, Scene, plantTrees, furnish } = await load('../../tester/soak.modules.ts')
 await load('tiles/decode.worker.ts')
 
 const manifest = JSON.parse(readFileSync(`${tiles}manifest.json`, 'utf8')), scene = JSON.parse(inflateRawSync(readFileSync(tiles + manifest.scene.file)))
-const roads = scene.roads.map(([, , , , width, ...flat]) => ({ half: width / 20, pts: flat.map((v) => v / 10) }))
+const roads = scene.roads.map(([from, to, oneway, , width, ...flat]) => ({ from, to, oneway, half: width / 20, pts: flat.map((v) => v / 10) }))
 const dice = (seed) => () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32
 
 // --- Traffic ---------------------------------------------------------------------------------------------------------
@@ -50,7 +51,7 @@ function offRoad(x, z) {
   return best
 }
 
-if (only !== 'drives') {
+if (!only || only === 'traffic') {
   const SECONDS = 300, WARM_UP = 10
   let overlaps = 0, closest = Infinity, longest = 0, strays = 0, samples = 0
   for (const seed of [4, 11, 12]) for (const [name, x, z, heading, speed] of [
@@ -58,7 +59,7 @@ if (only !== 'drives') {
     ['Pettah, parked in the lane', 999, -1119, 0.14, 0], ['Fort, parked', -213, -184, -0.28, 0], ['Beira Lake, parked on a junction', 828, 1157, 0.66, 0],
     ['Maradana, parked', 1700, 700, 0, 0], ['driving north from Galle Face', 74.8, 425.6, -0.35, 9], ['driving east through Slave Island', 300, 700, 1.4, 9],
   ]) {
-    const collision = new Collision(), traffic = new Traffic(new Scene(), scene, collision, seed), camera = new PerspectiveCamera(60, 16 / 9, 0.4, 9000), player = { x, z, heading, speed }
+    const collision = new Collision(), traffic = new Traffic(new Scene(), scene, collision, undefined, seed), camera = new PerspectiveCamera(60, 16 / 9, 0.4, 9000), player = { x, z, heading, speed }
     const stopped = new Map()
     let mine = { overlaps: 0, closest: Infinity, longest: 0, strays: 0, samples: 0, slow: 0, live: 0, worst: '' }, spent = 0
     for (let f = 0; f < SECONDS * 60; f++) {
@@ -100,19 +101,26 @@ if (only !== 'drives') {
   check(strays / samples < 1e-4, `${strays} wheels over the kerb, squeezing round the player`)
 }
 
-// --- Driving into things ---------------------------------------------------------------------------------------------
+// --- The whole city, loaded at once ----------------------------------------------------------------------------------
 
+const collision = new Collision(), fields = new Fields(manifest), walls = []
 if (only !== 'traffic') {
-  const DRIVES = 1500, SECONDS = 40, collision = new Collision(), R = dice(1), walls = []
-  for (const { id } of manifest.tiles) {
+  for (const { id, tx, tz } of manifest.tiles) {
     const reply = await new Promise((done) => { answers.set(id, done); globalThis.onmessage({ data: { id, url: `${tiles}${id}.bin` } }) })
     if (reply.error) throw new Error(reply.error)
     collision.add(id, reply.tile.walls, reply.tile.shore)
+    fields.write(tx, tz, reply.tile.fields, reply.tile.rise)
     for (const list of [reply.tile.walls, reply.tile.shore]) for (let i = 0; i < list.length; i += 4) walls.push(list.subarray(i, i + 4))
   }
   plantTrees(new Scene(), scene, collision)
   furnish(new Scene(), scene, collision)
-  const { x0, z0, n } = manifest.grid, span = n * manifest.tileSize, bounds = { x0: x0 + 6, z0: z0 + 6, x1: x0 + span - 6, z1: z0 + span - 6 }
+}
+const { x0, z0, n } = manifest.grid, span = n * manifest.tileSize, bounds = { x0: x0 + 6, z0: z0 + 6, x1: x0 + span - 6, z1: z0 + span - 6 }
+
+// --- Driving into things ---------------------------------------------------------------------------------------------
+
+if (!only || only === 'drives') {
+  const DRIVES = 1500, SECONDS = 40, R = dice(1)
   const starts = roads.flatMap(({ pts }) => { const out = []; for (let i = 0; i + 3 < pts.length; i += 2) out.push([(pts[i] + pts[i + 2]) / 2, (pts[i + 1] + pts[i + 3]) / 2, Math.atan2(pts[i + 2] - pts[i], pts[i + 1] - pts[i + 3])]); return out })
     .filter(([x, z]) => x > bounds.x0 && x < bounds.x1 && z > bounds.z0 && z < bounds.z1 && !collision.circle(x, z, 1.5))
   const crossed = (ax, az, bx, bz, cx, cz, dx, dz) => ((bx - ax) * (cz - az) - (bz - az) * (cx - ax)) * ((bx - ax) * (dz - az) - (bz - az) * (dx - ax)) < 0 && ((dx - cx) * (az - cz) - (dz - cz) * (ax - cx)) * ((dx - cx) * (bz - cz) - (dz - cz) * (bx - cx)) < 0
@@ -149,6 +157,70 @@ if (only !== 'traffic') {
   console.log(`      ${(metres / 1000).toFixed(0)} km driven, ${hits} collisions, last hit ${JSON.stringify(kinds)}, ${still} stops over 5 s, longest ${longest.toFixed(1)} s, ${(((performance.now() - began) * 1000) / (DRIVES * (SECONDS * 60 + 1440))).toFixed(1)} us a step`)
   check(trapped === 0, `${trapped} of ${DRIVES} random drives end stuck`)
   check(through === 0 && deepest < 0.1, `${through} walls driven through, deepest overlap ${(deepest * 100).toFixed(0)} cm`)
+}
+
+// --- Over the bridges ------------------------------------------------------------------------------------------------
+
+if (!only || only === 'bridges') {
+  const RAISED = 0.25, RUN_UP = 45, SPEED = 9
+  // Every lane once in each direction it may be driven, carried on along the straightest street at both ends.
+  const lanes = roads.flatMap(({ from, to, oneway, half, pts }) => {
+    const points = Array.from({ length: pts.length / 2 }, (_, i) => [pts[i * 2], pts[i * 2 + 1]]), lane = { from, to, side: oneway ? 0 : half / 2, points }
+    return oneway ? [lane] : [lane, { ...lane, from: to, to: from, points: [...points].reverse() }]
+  })
+  const bearing = ([ax, az], [bx, bz]) => Math.atan2(bx - ax, az - bz), turn = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
+  const long = (points) => points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - points[i][0], p[1] - points[i][1]), 0)
+  /** Points every half metre along a line. */
+  const walk = (points) => points.slice(1).flatMap((b, i) => { const a = points[i], n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) * 2)); return Array.from({ length: n }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]) })
+  const extend = (lane, forward) => {
+    let end = lane, extra = []
+    while (long(extra) < RUN_UP) {
+      const tip = forward ? bearing(...end.points.slice(-2)) : bearing(...end.points.slice(0, 2))
+      const next = lanes.filter((l) => (forward ? l.from === end.to && l.to !== end.from : l.to === end.from && l.from !== end.to))
+        .map((l) => [turn(tip, forward ? bearing(...l.points.slice(0, 2)) : bearing(...l.points.slice(-2))), l]).sort((a, b) => a[0] - b[0])[0]
+      if (!next || next[0] > 0.6) break
+      end = next[1]
+      extra = forward ? [...extra, ...end.points] : [...end.points, ...extra]
+    }
+    return extra
+  }
+  let crossings = 0, highest = 0, bumps = 0, steepest = 0, sharpest = 0, slowest = Infinity
+  for (const lane of lanes) {
+    const top = Math.max(...walk(lane.points).map(([x, z]) => fields.rise(x, z)))
+    if (top < RAISED) continue
+    crossings++
+    highest = Math.max(highest, top)
+    const centre = walk([...extend(lane, false), ...lane.points, ...extend(lane, true)])
+    const kept = centre.map(([x, z], i) => { const h = bearing(centre[Math.max(0, i - 4)], centre[Math.min(centre.length - 1, i + 4)]); return [x - Math.cos(h) * lane.side, z - Math.sin(h) * lane.side] }) // keep left
+    const up = kept.map(([x, z]) => fields.rise(x, z) > 0), line = kept.slice(Math.max(0, up.indexOf(true) - RUN_UP * 2), up.lastIndexOf(true) + 20)
+    const v = new Vehicle(collision, bounds)
+    v.teleport(...line[2], bearing(line[2], line[8]))
+    let at = 2, was = null, grade = null, rolling = false, worst = 0
+    for (let i = 0; i < 600 + line.length * 4 && at < line.length - 12; i++) {
+      const away = (i) => Math.hypot(line[i][0] - v.x, line[i][1] - v.z)
+      for (let i = at + 1; i < Math.min(line.length, at + 8); i++) if (away(i) <= away(at)) at = i
+      const aim = line[Math.min(line.length - 1, at + 14)], off = bearing([v.x, v.z], aim) - v.heading, curve = Math.atan((4 * Math.sin(off)) / 7) / (0.6 / (1 + v.speed / 5))
+      v.step(1 / 60, { throttle: v.speed < SPEED ? 1 : 0, steer: Math.max(-1, Math.min(1, curve)), brake: false })
+      rolling ||= v.speed > SPEED - 1
+      if (rolling) slowest = Math.min(slowest, v.speed)
+      // The street under the wheels, read every quarter of a metre: how steep, and how suddenly that changes.
+      const y = fields.rise(v.x, v.z) + fields.height(v.x, v.z)
+      if (!was || Math.hypot(v.x - was.x, v.z - was.z) >= 0.25) {
+        if (was) {
+          const now = (y - was.y) / Math.hypot(v.x - was.x, v.z - was.z)
+          steepest = Math.max(steepest, Math.abs(now))
+          if (grade !== null) worst = Math.max(worst, Math.abs(now - grade))
+          grade = now
+        }
+        was = { x: v.x, z: v.z, y }
+      }
+    }
+    sharpest = Math.max(sharpest, worst)
+    if (v.collisions || at < line.length - 12) { bumps++; console.log(`      ${v.lastHit ? `hit ${v.lastHit}` : 'never arrived'} at ${v.x.toFixed(1)}, ${v.z.toFixed(1)}, crossing from ${lane.points[0].map((c) => c.toFixed(0))} to ${lane.points.at(-1).map((c) => c.toFixed(0))}`) }
+  }
+  check(crossings > 0 && bumps === 0, `${crossings} lanes over raised decks up to ${highest.toFixed(2)} m, ${bumps} of them with something in the way`)
+  check(slowest > SPEED - 1.5, `never slower than ${slowest.toFixed(1)} m/s once rolling`)
+  check(steepest < 0.12 && sharpest < 0.06, `steepest ${(steepest * 100).toFixed(1)}%, sharpest change of slope ${(sharpest * 100).toFixed(1)}% in 25 cm`)
 }
 if (failures.length) { console.error(`\n${failures.length} check(s) failed`); process.exit(1) }
 process.exit(0)

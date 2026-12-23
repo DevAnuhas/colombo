@@ -12,7 +12,8 @@ import numpy as np
 import shapely
 from shapely.geometry import LineString, MultiLineString, box
 
-from common import EXTENT, GRID_N, GRID_X0, GRID_Z0, PATH_WIDTH, TILE, WORK, load, num, polygons, road_width, save
+import bridges
+from common import EXTENT, GRID_N, GRID_X0, GRID_Z0, PATH_WIDTH, RISE_UNITS, TILE, WORK, height_at, load, num, polygons, road_width, save
 
 GREEN = {"grass", "park", "garden", "pitch", "playground", "recreation_ground", "meadow", "flowerbed", "scrub",
          "grassland", "wood", "forest", "greenfield", "golf_course"}
@@ -30,19 +31,26 @@ def area_union(classes):
 
 
 ways = [(r["geom"], r["tags"], w) for r in layers["roads"] if (w := road_width(r["tags"]))]
-paths = [(r["geom"], PATH_WIDTH[c]) for r in layers["roads"] if (c := r["tags"]["highway"]) in PATH_WIDTH]
+paths = [(r["geom"], r["tags"], PATH_WIDTH[c]) for r in layers["roads"] if (c := r["tags"]["highway"]) in PATH_WIDTH]
+rails = [(r["geom"], r["tags"], 3.2) for r in layers["rails"]]
 
 road = union([g.buffer(w / 2, quad_segs=5) for g, _, w in ways])
 kerbed = union([g.buffer(w / 2 + SIDEWALK_M, quad_segs=5) for g, t, w in ways if t["highway"] != "service"])
 water = union([layers["ocean"].intersection(EXTENT), layers["lakes"]])
 
-# Highest priority first. Roads beat water, so bridges become causeways until there are real decks.
+# Bridges stand on decks with the water running on below. Everything else that crosses water, mapped as a bridge or not,
+# is a causeway: roads beat water in the list below.
+decks = [d for d in bridges.find(ways, paths, rails, water) if EXTENT.contains(d.area)]
+bridges.raise_decks(decks, ways, rails)
+deck = shapely.set_precision(union([d.area for d in decks]), 0.02)
+
+# Highest priority first.
 priority = [
     ("road", road),
-    ("rail", union([r["geom"].buffer(1.6) for r in layers["rails"]])),
-    ("path", union([g.buffer(w / 2) for g, w in paths] + [area_union(PAVED)])),
-    ("water", water),
-    ("sidewalk", kerbed),
+    ("rail", union([g.buffer(w / 2) for g, _, w in rails])),
+    ("path", union([g.buffer(w / 2) for g, _, w in paths] + [area_union(PAVED)])),
+    ("water", water.difference(deck)),
+    ("sidewalk", union([kerbed, deck])),
     ("sand", area_union(SAND)),
     ("grass", area_union(GREEN)),
     ("land", EXTENT),
@@ -56,17 +64,23 @@ for name, geom in priority:
 
 # Carriageways and tracks lie 12 cm below everything else; a kerb stone stands wherever a road meets the higher ground.
 frame = EXTENT.boundary.buffer(0.05)
-shore = surface["water"].boundary.difference(frame)
+wet_ground = surface["water"].union(shapely.set_precision(water, 0.02).intersection(deck, grid_size=0.02), grid_size=0.02)  # and what the decks cover
+shore = surface["water"].boundary.difference(union([frame, deck.buffer(0.06)]))
 kerb = surface["road"].boundary.difference(union([frame, surface["water"].buffer(0.05), surface["rail"].buffer(0.05)]))
 
 # What the land does at the water's edge. "beach" slopes in, the rest are walls.
 QUAYS = box(-780, -1665, 1000, -760)
 beach = shore.intersection(surface["sand"].buffer(0.05))
 rest = shore.difference(beach.buffer(0.05))
-bridge = rest.intersection(union([surface["road"], surface["rail"]]).buffer(0.05))
-rest = rest.difference(bridge.buffer(0.05))
 sea = rest.intersection(layers["ocean"].buffer(1))
-SHORE = {"beach": beach, "bridge": bridge, "quay": sea.intersection(QUAYS), "seawall": sea.difference(QUAYS), "lake": rest.difference(layers["ocean"].buffer(1.05))}
+SHORE = {"beach": beach, "quay": sea.intersection(QUAYS), "seawall": sea.difference(QUAYS), "lake": rest.difference(layers["ocean"].buffer(1.05))}
+# Decks: a railing along the open edge that runs on a little way ashore, the bank underneath, and piers.
+traffic = union([surface["road"], surface["rail"], surface["path"]]).buffer(0.7)
+for kind in ("parapet", "guard"):
+    rim = shapely.set_precision(union([d.area for d in decks if d.kind == kind]), 0.02).boundary
+    SHORE[kind] = union([rim.intersection(surface["water"].buffer(0.06)), rim.intersection(water.buffer(3)).difference(traffic)])
+SHORE["abutment"] = wet_ground.boundary.intersection(deck.buffer(-0.06))
+SHORE["pier"] = union([p for d in decks for p in bridges.piers(d, water)])
 
 # Lane lines, interrupted where three or more ways meet.
 degree = Counter()
@@ -99,10 +113,19 @@ for r in layers["crossings"]:
             marks.append((mx - dz * 1.5, mz + dx * 1.5, mx + dz * 1.5, mz - dx * 1.5, 0.5))
 
 
+def strokes(marks):
+    """Paint on a slope in short pieces, a hair higher, so that it follows the surface."""
+    for x0, z0, x1, z1, w in marks:
+        n = 2 if slopes.intersects(LineString([(x0, z0), (x1, z1)])) else 1
+        for k in range(n):
+            a, b = k / n, (k + 1) / n
+            yield x0 + (x1 - x0) * a, z0 + (z1 - z0) * a, x0 + (x1 - x0) * b, z0 + (z1 - z0) * b, w, 0.035 if n > 1 else 0.02
+
+
 # The sea and the Beira system are drawn in different colours but share one shoreline.
 drawn = {k: g for k, g in surface.items() if k != "water"}
-drawn["sea"] = surface["water"].intersection(layers["ocean"], grid_size=0.02)
-drawn["lake"] = surface["water"].difference(drawn["sea"], grid_size=0.02)
+drawn["sea"] = wet_ground.intersection(layers["ocean"], grid_size=0.02)
+drawn["lake"] = wet_ground.difference(drawn["sea"], grid_size=0.02)
 
 
 def facing(area, line):
@@ -123,13 +146,47 @@ def rings(geom):
 
 def lines_in(geom, cell, area):
     pieces = [l for l in shapely.get_parts(shapely.get_parts(geom.intersection(cell))) if isinstance(l, LineString) and not l.is_empty]
-    return [np.round(facing(area, l), 2).tolist() for l in shapely.get_parts(shapely.line_merge(MultiLineString(pieces))) if l.length > 0.3]
+    return [np.round(facing(area, bent(l)), 2).tolist() for l in shapely.get_parts(shapely.line_merge(MultiLineString(pieces))) if l.length > 0.3]
+
+
+# The height of the decks and the banks leading up to them, as one more field. The app bends the flat ground by it, so
+# surfaces and lines are cut fine enough to follow wherever it is not zero.
+STEP = 2.0
+SAMPLES = int(TILE / STEP) + 1
+axis_x, axis_z = (np.arange(GRID_N * (SAMPLES - 1) + 1) * STEP + o for o in (GRID_X0, GRID_Z0))
+gx, gz = np.meshgrid(axis_x, axis_z)  # rows run south
+rise = np.zeros(gx.shape)
+for d in decks:
+    if d.crown:
+        x0, z0, x1, z1 = d.corridor.buffer(bridges.SIDE + 2).bounds
+        i, j = np.ix_((axis_z >= z0) & (axis_z <= z1), (axis_x >= x0) & (axis_x <= x1))
+        rise[i, j] = np.maximum(rise[i, j], d.lift(np.column_stack([gx[i, j].ravel(), gz[i, j].ravel()])).reshape(gx[i, j].shape))
+rise = np.round(rise * RISE_UNITS).astype(np.uint8)
+CUT = 2.5  # divides the tile, so neighbours are cut alike
+lattice = np.arange(GRID_N * int(TILE / CUT) + 1) * CUT
+raised = height_at(rise, *(g.ravel() for g in np.meshgrid(lattice + GRID_X0, lattice + GRID_Z0))).reshape(len(lattice), -1) > 0
+rows, columns = np.nonzero(raised[:-1, :-1] | raised[1:, :-1] | raised[:-1, 1:] | raised[1:, 1:])
+patches = shapely.box(GRID_X0 + columns * CUT, GRID_Z0 + rows * CUT, GRID_X0 + (columns + 1) * CUT, GRID_Z0 + (rows + 1) * CUT)
+patch_tree, slopes = shapely.STRtree(patches), union(patches)
+shapely.prepare(slopes)
+
+
+def bent(line):
+    return shapely.segmentize(line, CUT) if slopes.intersects(line) else line
+
+
+def cut(geom, cell):
+    """Rings of a surface inside a tile, in small pieces where the ground is not flat."""
+    geom = union(polygons(shapely.intersection(geom, cell, grid_size=0.02)))  # without the lines it touches
+    if not slopes.intersects(geom):
+        return rings(geom)
+    hill = union(polygons(shapely.intersection(geom, slopes, grid_size=0.02)))
+    return rings(shapely.difference(geom, slopes, grid_size=0.02)) + [
+        r for p in shapely.intersection(hill, patches[patch_tree.query(hill, predicate="intersects")], grid_size=0.02) for r in rings(p)]
 
 
 # Distance fields, one sample every 2 m. The shaders read them for contact shade under walls, wear along the
 # carriageway, the kerb step and surf. Bilinear sampling keeps straight edges exact.
-STEP = 2.0
-SAMPLES = int(TILE / STEP) + 1
 
 
 def distance_to(geom, pts, limit):
@@ -146,7 +203,7 @@ def distance_to(geom, pts, limit):
 
 footprints = union([shapely.Polygon(s["rings"][0]) for b in json.loads((WORK / "buildings.json").read_text())["buildings"]
                     for s in b["solids"] if s["base"] < 2.5])
-shapely.prepare([footprints, *surface.values()])
+shapely.prepare([footprints, wet_ground, *surface.values()])
 marked = union([g.buffer(w / 2) for g, t, w in ways if t["highway"] in MARKED])
 crossroads = union([shapely.Point(p).buffer(9) for p, n in degree.items() if n >= 3 and marked.contains(shapely.Point(p))])
 # Edge lines are drawn from the 2 m distance field, which cannot resolve the two sides of a slim median: leave those plain.
@@ -154,33 +211,36 @@ off_road = marked.buffer(8).difference(surface["road"])
 slim = off_road.difference(off_road.buffer(-2.4).buffer(2.6))
 ruled = marked.difference(crossroads).difference(slim.buffer(2.6))
 shapely.prepare(ruled)
-axis_x, axis_z = (np.arange(GRID_N * (SAMPLES - 1) + 1) * STEP + o for o in (GRID_X0, GRID_Z0))
-gx, gz = np.meshgrid(axis_x, axis_z)  # rows run south
 pts = shapely.points(gx.ravel(), gz.ravel())
 inside = lambda g: shapely.intersects_xy(g, gx.ravel(), gz.ravel())  # counting the edge, so the rim of the grid belongs to it
 wall_gap = np.where(inside(footprints), 0, distance_to(footprints.boundary, pts, 6.4))
 road_depth = distance_to(surface["road"].boundary, pts, 8.7) * np.where(inside(surface["road"]), 1, -1)
-surf = np.minimum(distance_to(beach, pts, 25) - 8, distance_to(shore.difference(beach.buffer(0.05)), pts, 25)) if not beach.is_empty else distance_to(shore, pts, 25)
-wet = np.where(inside(surface["water"]), surf, -np.minimum(distance_to(shore, pts, 25), 6))
+banks = wet_ground.boundary.difference(frame)
+surf = np.minimum(distance_to(beach, pts, 25) - 8, distance_to(banks.difference(beach.buffer(0.05)), pts, 25)) if not beach.is_empty else distance_to(banks, pts, 25)
+wet = np.where(inside(wet_ground), surf, -np.minimum(distance_to(banks, pts, 25), 6))
 fields = np.stack([wall_gap * 39.8, (road_depth + 4) * 20, (wet + 8) * 10, inside(ruled) * 255], axis=-1)
 fields = np.clip(np.round(fields), 0, 255).astype(np.uint8).reshape(len(axis_z), len(axis_x), 4)
 
+below = union(polygons(deck.intersection(wet_ground.buffer(0.3), grid_size=0.02)))  # the underside
 shapely.prepare(surface["water"])
-tiles, raster = [], []
+tiles, raster, heights = [], [], []
+painted = list(strokes(marks))
 for tx in range(GRID_N):
     for tz in range(GRID_N):
         x, z = GRID_X0 + tx * TILE, GRID_Z0 + tz * TILE
         cell = box(x, z, x + TILE, z + TILE)
         i, j = tz * (SAMPLES - 1), tx * (SAMPLES - 1)
         raster.append(fields[i:i + SAMPLES, j:j + SAMPLES].tobytes())
+        heights.append(rise[i:i + SAMPLES, j:j + SAMPLES].tobytes())
         tiles.append({
             "tx": tx, "tz": tz,
-            "surface": {name: rings(shapely.intersection(geom, cell, grid_size=0.02)) for name, geom in drawn.items()},
-            "shore": {name: lines_in(geom, cell, surface["water"]) for name, geom in SHORE.items()},
+            "surface": {name: cut(geom, cell) if name not in ("sea", "lake") else rings(shapely.intersection(geom, cell, grid_size=0.02)) for name, geom in drawn.items()},
+            "deck": cut(below, cell),
+            "shore": {name: lines_in(geom, cell, wet_ground if name == "abutment" else surface["water"]) for name, geom in SHORE.items()},
             "kerb": lines_in(kerb, cell, surface["road"]),
-            "rails": [np.round(np.asarray(l.coords), 2).tolist() for r in layers["rails"]
+            "rails": [np.round(np.asarray(bent(l).coords), 2).tolist() for r in layers["rails"]
                       for l in shapely.get_parts(shapely.get_parts(r["geom"].intersection(cell))) if l.geom_type == "LineString" and l.length > 1],
-            "marks": [np.round(m, 3).tolist() for m in marks
+            "marks": [np.round(m, 3).tolist() for m in painted
                       if x <= (m[0] + m[2]) / 2 < x + TILE and z <= (m[1] + m[3]) / 2 < z + TILE],
         })
 
@@ -198,8 +258,12 @@ spawn = {"x": round(a.x, 2), "z": round(a.y, 2), "heading": round(math.atan2(b.x
 
 (WORK / "ground.json").write_text(json.dumps({"tiles": tiles, "samples": SAMPLES, "under": under, "spawn": spawn}))
 (WORK / "fields.bin").write_bytes(b"".join(raster))
-save("ground", {"surface": surface, "shore": SHORE, "footprints": footprints})
+(WORK / "rise.bin").write_bytes(b"".join(heights))
+save("ground", {"surface": surface, "shore": SHORE, "footprints": footprints, "deck": deck, "rise": rise})
 
+raised_decks = [d for d in decks if d.crown]
+print(f"bridges: {len(decks)} decks, {len(raised_decks)} of them raised by {min(d.crown for d in raised_decks):.2f} to {max(d.crown for d in raised_decks):.2f} m, "
+      f"{len(shapely.get_parts(SHORE['pier']))} piers, steepest road {max(bridges.slope(p, lambda xz: height_at(rise, *xz.T)) for g, _, _ in ways for p in bridges.parts_of(g.intersection(slopes)) if p.length > 2):.1%}")
 missed = union([s.intersection(EXTENT) for s in layers["segments"]]).difference(road.buffer(3)).length
 total = union([s.intersection(EXTENT) for s in layers["segments"]]).length
 print(f"ground: {len(ways)} drivable ways, {len(paths)} paths, {len(marks)} markings, "

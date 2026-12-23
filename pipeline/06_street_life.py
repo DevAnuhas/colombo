@@ -11,7 +11,7 @@ import numpy as np
 import shapely
 from shapely.geometry import Point, box
 
-from common import EXTENT, WORK, load, num, polygons, road_width, unit
+from common import EXTENT, RISE_UNITS, WORK, height_at, load, num, polygons, road_width, unit
 
 PALM, RAIN, BROAD, BUSH = 0, 1, 2, 3
 TRUNK_GAP = {PALM: 3.6, RAIN: 7.5, BROAD: 5.0, BUSH: 1.6}  # least distance to the next trunk
@@ -19,11 +19,15 @@ CROWN = {PALM: 3.2, RAIN: 8.0, BROAD: 4.6, BUSH: 1.2}
 CLEAR_WAYS = {"trunk", "primary", "secondary", "tertiary"}
 
 layers, ground = load("layers"), load("ground")
-surface, footprints = ground["surface"], ground["footprints"]
+surface, footprints, deck, rise = (ground[k] for k in ("surface", "footprints", "deck", "rise"))
 union = shapely.union_all
 ways = [(r["id"], r["geom"], r["tags"], w) for r in layers["roads"] if (w := road_width(r["tags"]))]
 
-blocked = union([surface["road"].buffer(0.7), surface["rail"].buffer(1.2), surface["water"].buffer(0.6), footprints.buffer(0.9)])
+# Only lamps follow the ground up to a bridge; everything else keeps to the level.
+j, i = np.nonzero(rise > 0.1 * RISE_UNITS)
+step = EXTENT.length / 4 / (len(rise) - 1)
+banks = union(shapely.box(EXTENT.bounds[0] + (i - 1) * step, EXTENT.bounds[1] + (j - 1) * step, EXTENT.bounds[0] + (i + 1) * step, EXTENT.bounds[1] + (j + 1) * step))
+blocked = union([surface["road"].buffer(0.7), surface["rail"].buffer(1.2), surface["water"].buffer(0.6), footprints.buffer(0.9), deck, banks])
 shapely.prepare([blocked, footprints, surface["road"], surface["water"]])
 walls = shapely.STRtree(shapely.get_parts(shapely.segmentize(footprints.boundary, 30)))
 
@@ -269,7 +273,7 @@ dm = lambda v: int(round(v * 10))
 flat = lambda rows: [int(v) for row in rows for v in row]
 scene = {
     "trees": flat((dm(x), dm(z), s, round(k * 100), int(r * 256)) for x, z, s, k, r in trees),
-    "lamps": flat((dm(x), dm(z), r) for x, z, r in lamps),
+    "lamps": flat((dm(x), dm(z), r, round(float(height_at(rise, x, z)) * 100)) for x, z, r in lamps),
     "stops": flat((dm(x), dm(z), r, k) for x, z, r, k in stops),
     "bollards": flat((dm(x), dm(z)) for x, z in bollards),
     "rocks": flat((dm(x), dm(z), row, int(r * 255)) for x, z, row, r in rocks),

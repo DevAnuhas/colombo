@@ -159,6 +159,8 @@ const portrait = async (name, [x, z, degrees], from, to, fov) => {
   await page.screenshot({ path: `${out}${name}.png` })
 }
 await portrait('beira-lake', [1105, 1150, 0], [1012, 6.5, 1196], [1049, 19, 1106], 42) // Seema Malaka with the Lotus Tower behind
+await portrait('beira-bridge', [-272, -326, -18], [-300, 2.6, -318], [-260, 4, -311], 50) // Galle Face Centre Road over the lake's outlet
+await portrait('red-mosque', [716, -1300, 141], [700, 13, -1263], [740, 13, -1261], 55) // Jami Ul-Alfar over 2nd Cross Street
 await portrait('fort-skyline', [-120, 20, 0], [-210, 18, 60], [-110, 50, -640], 50) // over Galle Face beach to the World Trade Center
 await portrait('tuk-tuk-street', [845, -1164, -115], [840, 1.45, -1163.4], [845.6, 1.05, -1163.9], 52) // a Pettah shopping street
 

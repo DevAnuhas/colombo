@@ -29,7 +29,7 @@ To change the map itself, `pnpm tiles` also needs [uv](https://docs.astral.sh/uv
 | `pnpm build` | Type check, then a deployable `web/dist`: Node only, no Python |
 | `pnpm check` | Type check |
 | `pnpm verify [url]` | Headless drive against a running server, at desktop and phone size: streaming, traffic, collision, landmark links, minimap, thumb controls, frame rate, console errors, screenshots in `tester/out/`. For real numbers point it at `pnpm build && pnpm preview`, not the dev server |
-| `pnpm soak [traffic\|drives\|bridges]` | No browser: 135 minutes of traffic checked for overlaps and jams, 1,500 random drives checked for a wedged tuk-tuk, then every lane over a raised bridge checked for bumps and obstacles. Takes a few minutes |
+| `pnpm soak [traffic\|drives\|bridges]` | No browser: 150 minutes of traffic checked for overlaps and jams, 1,500 random drives checked for a wedged tuk-tuk, then every lane over a raised bridge checked for bumps and obstacles. Takes a few minutes |
 
 ## Deploy
 

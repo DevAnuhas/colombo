@@ -1,10 +1,10 @@
-# Downloads, reference clones and everything the pipeline or build regenerates
+# Downloads, reference clones and build output. The tiles are tracked, so a deploy needs only Node
 data/
 refs/
-web/public/tiles/
 tester/out/
 dist/
 node_modules/
+.vercel/
 .venv/
 __pycache__/
 .DS_Store

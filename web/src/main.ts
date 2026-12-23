@@ -29,8 +29,8 @@ const hud = createHud(overlay)
 async function start() {
   const tilesUrl = new URL('tiles/', document.baseURI).href
   const response = await fetch(`${tilesUrl}manifest.json`)
-  // Vite answers unknown paths with index.html, so a missing build shows up as the wrong type, not a 404.
-  if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error('No tiles found. Run "pnpm tiles" first.')
+  // Vite answers unknown paths with index.html, so a missing file shows up as the wrong type, not a 404.
+  if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error(`Map data did not load (${response.status}).`)
   const manifest = (await response.json()) as Manifest
 
   installHaze() // patches shader source, so it goes before anything compiles

@@ -1,0 +1,74 @@
+/** 2D collision against building walls and shoreline, in a uniform grid keyed by world position. */
+
+const CELL = 12
+const key = (cx: number, cz: number) => (cx + 4096) * 8192 + (cz + 4096)
+
+interface Segment { owner: string; wet: boolean; ax: number; az: number; bx: number; bz: number }
+export interface Hit { nx: number; nz: number; depth: number; wet: boolean }
+
+export class Collision {
+  private readonly cells = new Map<number, Segment[]>()
+  private readonly cellsOf = new Map<string, Set<number>>()
+
+  add(owner: string, walls: Float32Array, shore: Float32Array) {
+    const touched = new Set<number>()
+    for (const [data, wet] of [[walls, false], [shore, true]] as const)
+      for (let i = 0; i < data.length; i += 4) {
+        const [ax, az, bx, bz] = data.subarray(i, i + 4)
+        const segment = { owner, wet, ax, az, bx, bz }
+        for (let cx = Math.floor(Math.min(ax, bx) / CELL); cx <= Math.floor(Math.max(ax, bx) / CELL); cx++)
+          for (let cz = Math.floor(Math.min(az, bz) / CELL); cz <= Math.floor(Math.max(az, bz) / CELL); cz++) {
+            const k = key(cx, cz)
+            touched.add(k)
+            const cell = this.cells.get(k)
+            if (cell) cell.push(segment)
+            else this.cells.set(k, [segment])
+          }
+      }
+    this.cellsOf.set(owner, touched)
+  }
+
+  remove(owner: string) {
+    for (const k of this.cellsOf.get(owner) ?? []) {
+      const rest = this.cells.get(k)!.filter((s) => s.owner !== owner)
+      if (rest.length) this.cells.set(k, rest)
+      else this.cells.delete(k)
+    }
+    this.cellsOf.delete(owner)
+  }
+
+  /** Deepest overlap of a circle with any wall or shoreline, with the direction that resolves it. */
+  circle(x: number, z: number, radius: number): Hit | null {
+    let best: Hit | null = null
+    for (const s of this.near(x - radius, z - radius, x + radius, z + radius)) {
+      const dx = s.bx - s.ax, dz = s.bz - s.az
+      const t = Math.min(1, Math.max(0, ((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1)))
+      const px = x - (s.ax + dx * t), pz = z - (s.az + dz * t)
+      const distance = Math.hypot(px, pz)
+      if (distance >= radius || distance === 0) continue
+      if (!best || radius - distance > best.depth)
+        best = { nx: px / distance, nz: pz / distance, depth: radius - distance, wet: s.wet }
+    }
+    return best
+  }
+
+  /** Fraction of the way from a to b that is clear of building walls (1 when nothing blocks it). */
+  clear(ax: number, az: number, bx: number, bz: number): number {
+    let t = 1
+    const rx = bx - ax, rz = bz - az
+    for (const s of this.near(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz))) {
+      if (s.wet) continue
+      const sx = s.bx - s.ax, sz = s.bz - s.az, cross = rx * sz - rz * sx
+      if (Math.abs(cross) < 1e-9) continue
+      const u = ((s.ax - ax) * sz - (s.az - az) * sx) / cross
+      const v = ((s.ax - ax) * rz - (s.az - az) * rx) / cross
+      if (u >= 0 && u < t && v >= 0 && v <= 1) t = u
+    }
+    return t
+  }
+
+  private *near(x0: number, z0: number, x1: number, z1: number) {
+    for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++)
+      for (let cz = Math.floor(z0 / CELL); cz <= Math.floor(z1 / CELL); cz++) yield* this.cells.get(key(cx, cz)) ?? []
+  }
+}

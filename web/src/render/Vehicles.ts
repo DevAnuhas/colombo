@@ -5,6 +5,7 @@ import {
 import { bike, handling, type Car, type Ground, type Kind } from '../game/Handling'
 import { contactShade } from '../world/model'
 import type { Garage, Part, VehicleModel } from './models'
+import type { Seat } from './People'
 
 const NEAR = 46 // metres from the camera; beyond, one coarse mesh with dark windows does
 const MOST = 72 // of a kind at once
@@ -96,6 +97,7 @@ class Batch {
 interface Pose { travel: number; steer: number; pitch: number; lean: number; speed: number; body: Matrix4; level: number; seen: boolean }
 const white = new Color('#ffffff')
 const chassis = new Matrix4(), body = new Matrix4(), fork = new Matrix4(), wheel = new Matrix4(), turn = new Matrix4(), size = new Vector3()
+const place = new Matrix4(), pivot = new Vector3(), spot = new Vector3()
 const clamp = (n: number, limit: number) => Math.max(-limit, Math.min(limit, n))
 /** These steer with bars that carry the front wheel along. */
 const barred = (kind: Kind) => kind === 'tuktuk' || bike(kind)
@@ -179,11 +181,13 @@ export class Vehicles {
     }
   }
 
-  /** Where somebody sits this frame, unless the vehicle is too far away to tell. */
-  seat(id: number, kind: Kind, name: string, out: Matrix4) {
-    const pose = this.poses.get(id), seat = this.batches[kind].model.seats.get(name)
-    if (!pose?.seen || !pose.level || !seat) return null
-    return { matrix: out.multiplyMatrices(pose.body, seat), steer: pose.steer, near: pose.level === 2 }
+  /** Where somebody sits this frame, unless nobody could see them there: from afar the windows are dark. */
+  seat(id: number, kind: Kind, name: string): Seat | null {
+    const pose = this.poses.get(id), { model } = this.batches[kind], at = model.seats.get(name), bars = barred(kind)
+    if (!pose?.seen || !at || !(bars ? pose.level : pose.level === 2)) return null
+    place.multiplyMatrices(pose.body, at)
+    // Nobody lets go of a wheel, however far it turns.
+    return { matrix: place, helm: { pivot: pivot.copy(model.pivot).sub(spot.setFromMatrixPosition(at)), axis: model.axis, angle: bars ? -pose.steer : clamp(pose.steer * -7, 1.1) } }
   }
 
   /** Forget how everybody was leaning and rolling, so that the same drive looks the same again. */

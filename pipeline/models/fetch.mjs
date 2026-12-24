@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 const out = fileURLToPath(new URL('../../data/models/', import.meta.url))
 mkdirSync(out, { recursive: true })
 
-/** Sketchfab models under CC BY 4.0, from their mirror in Objaverse. Keep the credits in web/public/assets/README.md in step. */
+/** Sketchfab models under CC BY 4.0, from their mirror in Objaverse. Keep the credits in web/public/credits.html in step. */
 const models = [
   '000-011/22f4f16b3d30497b827b74c5a2931099', // Tuk Tuk by Hariharan
   '000-125/055ff8a21b8d4d279debca089e2fafcd', // Modern Hatchback by Daniel Zhabotinsky
@@ -38,3 +38,4 @@ await Promise.all([
     execFileSync('unzip', ['-q', '-o', `${out}${zip}`, '-d', `${out}${folder}`])
   }),
 ])
+if (!existsSync(`${out}people`)) console.warn('No people without Universal Base Characters (Source): unpack it to data/models/people.')

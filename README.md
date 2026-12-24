@@ -56,7 +56,11 @@ pnpm dev
 [osmium-tool](https://osmcode.org/osmium-tool/) (`brew install osmium-tool`). It downloads about 140 MB once and rewrites
 `web/public/tiles`; the same sources give the same bytes, so commit whatever changed.
 
-The [asset guide](web/public/assets/README.md) covers optional GLB models and texture credits.
+### Change a vehicle or a person
+
+`pipeline/models/build.sh [name...]` rebuilds the models in `web/public/assets`. It needs [Blender](https://www.blender.org)
+5 and ImageMagick (`brew install --cask blender`, `brew install imagemagick`). The
+[asset guide](web/public/assets/README.md) says how they are put together, and covers drop-in landmarks and texture credits.
 
 ## Deploy
 
@@ -82,13 +86,17 @@ app streams them.
 - `web/src/street/` holds trees, lamps, bus halts and the traffic, which drives on the left along the mapped roads.
 - Landmark pins and starting spots are in `web/src/places.ts`. The minimap is drawn from the street data the traffic uses.
 - `web/src/game/` owns player movement, the camera, jobs, routes, pedestrians, police, the game HUD and Web Audio.
-- `web/src/render/` handles articulated models, HDR environments, two shadow cascades, lights and adaptive bloom. Touch devices start on Medium. Low bypasses the HDR post-processing pass.
+- `web/src/render/` draws the vehicles and the people, instanced by model (`Vehicles.ts`, `People.ts`), HDR environments, two shadow cascades, lights and adaptive bloom. Touch devices start on Medium. Low bypasses the HDR post-processing pass.
+- Who somebody is comes from their number (`wardrobe.ts`): look, clothes, height, gait. `Skeleton.ts` blends recorded motion on the CPU and bends arms and legs to reach handlebars, wheels and pegs (`seating.ts`); the graphics card reads the poses from a texture.
 - `web/src/trailer/` is the filmed tour behind `?trailer=1`: four scripted shots in `shots.ts`, no controls. `window.__stepTrailer(frame, fps)` draws any one frame, always the same way, once `window.__trailerReady` is true.
 - Buildings of 45 m or more live in `base.bin`, which is always loaded, so the skyline never pops. Each building is drawn from exactly one file.
 - The tile layout is documented at the top of `pipeline/08_tile.mjs`.
-- `window.sim` exposes mode, vehicle, LKR, mission, waypoint, route, wantedStars, patrols, timeOfDay, graphicsQuality, loadedGlbs, fps and streaming metrics. Only the `?test=1` inspection mode provides `teleport(x, z, heading)` to inspect a location and `look(from, to, fov)` to pin the camera. Call `look()` to resume following.
+- `window.sim` exposes mode, vehicle, LKR, mission, waypoint, route, wantedStars, patrols, timeOfDay, graphicsQuality, loadedGlbs, fps and streaming metrics. Only the `?test=1` inspection mode provides `teleport(x, z, heading)` to inspect a location, `look(from, to, fov)` to pin the camera and `walkers`, everybody on foot. Call `look()` to resume following.
 
 ## Data
 
 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL) and [Overture Maps Foundation](https://docs.overturemaps.org/attribution/),
 including Google Open Buildings (CC BY 4.0) and Microsoft ML Buildings (ODbL). The app must keep showing this credit.
+
+The vehicles build on models by Hariharan, Daniel Zhabotinsky, ProPolyModels, own.guest, idth006 and Silas6 (CC BY 4.0), the
+people and their motion on work by Quaternius (CC0). [`credits.html`](web/public/credits.html) has the links; the app must keep linking to it.

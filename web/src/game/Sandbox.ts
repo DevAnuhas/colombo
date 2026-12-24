@@ -5,9 +5,9 @@ import type { Traffic } from '../street/Traffic'
 import type { SceneData } from '../street/scene'
 import type { Fields } from '../world/surfaces'
 import type { Manifest } from '../tiles/format'
-import type { AssetRegistry } from '../render/AssetRegistry'
 import { People } from '../render/People'
-import type { Garage } from '../render/models'
+import type { Role } from '../render/wardrobe'
+import type { Crowd, Garage } from '../render/models'
 import { Vehicles } from '../render/Vehicles'
 import { StreetLights } from '../render/StreetLights'
 import { along, angle, bearing, distance, Roads, type Point } from './Roads'
@@ -19,6 +19,7 @@ import { Pedestrians } from './Pedestrians'
 
 type Parked = Car & { owned: boolean }
 type Nearby = Traffic['positions'][number]
+const FARE = 76 // whoever hails the player
 
 export class Sandbox {
   readonly player: Vehicle
@@ -36,7 +37,6 @@ export class Sandbox {
   kind: Kind | null = 'tuktuk'
   air = 0
   private vy = 0
-  private stride = 0
   private honk = 0
   private pavement = 0
   private scooter = false
@@ -49,7 +49,7 @@ export class Sandbox {
     private fields: Fields,
     private collision: Collision,
     garage: Garage,
-    assets: AssetRegistry,
+    crowd: Crowd,
   ) {
     const { x0, z0, n } = manifest.grid,
       span = n * manifest.tileSize
@@ -59,7 +59,7 @@ export class Sandbox {
     this.police = new Police(this.roads, collision)
     this.crowd = new Pedestrians(this.roads, collision, fields)
     this.jobs = new Jobs(this.roads, this.crowd)
-    this.people = new People(scene, assets)
+    this.people = new People(scene, crowd)
     this.vehicles = new Vehicles(scene, fields, garage)
     this.lights = new StreetLights(scene, data, fields, garage)
   }
@@ -83,7 +83,10 @@ export class Sandbox {
     this.previous.clear()
     this.collision.movers = []
     this.crowd.reset(seed)
-    if (seed !== undefined) this.vehicles.rest()
+    if (seed !== undefined) {
+      this.vehicles.rest()
+      this.people.rest()
+    }
     this.scooter = false
     this.parked.length = 0
   }
@@ -168,7 +171,6 @@ export class Sandbox {
         h = yaw + Math.atan2(input.steer, input.throttle)
       if (moving) p.heading += angle(h, p.heading) * Math.min(1, dt * 13)
       p.speed = moving ? (input.sprint ? 5.9 : 2.15) : 0
-      this.stride += p.speed * dt * (input.sprint ? 2.2 : 3.8)
       const next = along(p, h, p.speed * dt)
       for (let i = 0; i < 3; i++) {
         const hit = this.collision.circle(next.x, next.z, 0.315)
@@ -197,6 +199,29 @@ export class Sandbox {
           this.parked.push({ ...at, owned: false, kind: 'scooter', color: '#1b7d9c', heading: p.heading, speed: 0, steer: 0, braking: false })
           return
         }
+  }
+
+  /** Seat a driver and, if `guests` is a number to pick them by, some passengers. `id` is the vehicle's, `first` the driver's. */
+  private board(id: number, first: number, kind: Kind, who: Role | 'player' | 'officer', dt: number, guests?: number) {
+    const { vehicles, people } = this, seat = vehicles.seat(id, kind, 'driver')
+    if (!seat) return
+    people.sit(first, who, kind, seat, dt, true)
+    if (guests === undefined) return
+    const takes = (n: number, of: number) => (Math.imul(guests * 31 + n * 7 + 3, 0x9e3779b1) >>> 16) % of
+    const ride = (name: string, n: number, aside: number) => {
+      const place = vehicles.seat(id, kind, name)
+      if (place) people.sit(first + n, 'street', kind, place, dt, false, aside)
+    }
+    if (kind === 'ctb-bus')
+      for (let row = 0; row < 7; row++) {
+        const aisle = row % 2 || row === 6 ? -0.44 : 0.44 // from the window
+        if (takes(row, 5)) ride(`passenger${row}`, 1 + row * 2, aisle * 0.02)
+        if (!takes(row + 9, 3)) ride(`passenger${row}`, 2 + row * 2, aisle)
+      }
+    else if (kind === 'tuktuk') {
+      const number = [0, 1, 1, 2, 2][takes(0, 5)]
+      for (let n = 0; n < number; n++) ride('passenger', 1 + n, number === 1 ? 0.12 : n ? 0.26 : -0.26)
+    } else if (!takes(0, 3)) ride('passenger', 1, 0)
   }
 
   update(dt: number, now: number, camera: PerspectiveCamera, night: number) {
@@ -234,25 +259,18 @@ export class Sandbox {
     police.update(dt, p)
     police.patrols.forEach((c, i) => solid(c, -30 - i, true))
     vehicles.finish()
-    people.begin()
-    if (!car)
-      people.draw(
-        0,
-        { x: p.x, z: p.z, heading: p.heading, speed: p.speed, stride: this.stride },
-        fields.rise(p.x, p.z) + fields.height(p.x, p.z),
-        dt,
-        true,
-        this.air,
-      )
-    const passenger = this.jobs.passenger
+    people.begin(camera)
+    const { passenger, aboard } = this.jobs
+    if (car) {
+      this.board(-1, 0, car.kind, 'player', dt)
+      const seat = aboard && vehicles.seat(-1, car.kind, 'passenger')
+      if (seat) people.sit(FARE, 'street', car.kind, seat, dt, false)
+    } else people.walk(0, 'player', { x: p.x, y: fields.rise(p.x, p.z) + fields.height(p.x, p.z), z: p.z, heading: p.heading, speed: p.speed, air: this.air }, dt)
+    for (const c of others) this.board(c.id, 1000 + c.id * 20, c.kind, c.kind === 'tuktuk' ? 'tuk' : 'wheel', dt, c.id)
+    this.parked.forEach((c, i) => c.speed > 0.3 && this.board(-10 - i, 500 + i, c.kind, c.kind === 'tuktuk' ? 'tuk' : 'wheel', dt)) // the film moves these
+    police.patrols.forEach((c, i) => this.board(-30 - i, 600 + i, c.kind, 'officer', dt))
     if (passenger && distance(passenger, p) < 150)
-      people.draw(
-        76,
-        { ...passenger, heading: bearing(passenger, p), speed: 0, stride: 0 },
-        fields.rise(passenger.x, passenger.z) + fields.height(passenger.x, passenger.z),
-        dt,
-        true,
-      )
+      people.walk(FARE, 'street', { ...passenger, y: fields.rise(passenger.x, passenger.z) + fields.height(passenger.x, passenger.z), heading: bearing(passenger, p), speed: 0 }, dt)
     this.crowd.update(p, !!car && this.pavement > 0, this.honk > 0, dt, people)
     people.finish()
     this.lights.update(now, night, p, car, others, police.patrols, this.jobs.target, this.jobs.active === 'run')

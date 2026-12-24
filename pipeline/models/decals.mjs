@@ -15,6 +15,7 @@ const signs = {
   'sltb': [384, 256, '#b8141b', `<svg width="384" height="256" style="position:absolute;inset:0"><path d="M192 6 L372 92 L300 250 H84 L12 92 Z" fill="#1c2c80" stroke="#e9c33a" stroke-width="5"/></svg>
     <div style="position:relative;color:#f2cf45"><b style="font:700 52px/78px ${sinhala};display:block">ශ්‍රී ලංගම</b><b style="font:800 50px/56px Arial;display:block;letter-spacing:10px">SLTB</b></div>`],
   'depot': [256, 64, '#f2f1ea', `<b style="font:700 27px/64px ${sinhala};color:#a10f17">ලංගම පිටකොටුව</b>`],
+  'helmet': [512, 128, '#f1f1ee', `<b style="font:800 104px Arial;color:#1c2f66;letter-spacing:14px">POLICE</b>`],
   'police': [512, 128, '#eef2f4', `<b style="font:800 98px Arial;color:#123a82;letter-spacing:10px">POLICE</b>`],
 }
 for (const [kind, number] of [['tuktuk', 'WP ABC-0000'], ['car', 'WP CAB-0000'], ['bus', 'WP NB-0000'], ['bike', 'WP BA-0000']]) {

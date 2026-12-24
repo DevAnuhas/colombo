@@ -1,11 +1,13 @@
 import type { Collision } from '../ride/Collision'
-import type { People, Person } from '../render/People'
+import type { People } from '../render/People'
 import { random } from '../world/plants'
 import type { Fields } from '../world/surfaces'
 import { along, angle, bearing, distance, type Point, type Roads, type Segment } from './Roads'
 
-interface Walker extends Person {
+interface Walker extends Point {
   id: number
+  heading: number
+  speed: number
   line: Segment
   side: number
   sign: number
@@ -16,8 +18,7 @@ interface Walker extends Person {
 
 export class Pedestrians {
   readonly walkers: Walker[] = []
-  // Keep a person's clothing and optional animation rig stable as other
-  // walkers are recycled at the edge of the active area.
+  // Who somebody is depends on their number, which others take over at the edge of the active area.
   private readonly slots = Array.from({ length: 72 }, (_, i) => 72 - i)
   private rand = random(12345)
   private nearby: Segment[] = []
@@ -70,7 +71,6 @@ export class Pedestrians {
         pace: 1.05 + this.rand() * 0.65,
         heading: line.heading + (sign < 0 ? Math.PI : 0),
         speed: 0,
-        stride: this.rand() * 6,
       })
       return
     }
@@ -118,14 +118,13 @@ export class Pedestrians {
       const p = along(w, w.heading, w.speed * dt)
       if (w.speed && this.valid(p)) {
         Object.assign(w, p)
-        w.stride += dt * (fleeing ? 12 : 5 * w.pace)
       } else if (w.speed) {
         w.speed = 0
         w.sign *= -1
         w.heading += Math.PI
         w.wait = 1 + this.rand()
       }
-      if (d < 180) people.draw(w.id, w, this.ground.rise(w.x, w.z) + this.ground.height(w.x, w.z), dt, d < 26)
+      if (d < 180) people.walk(w.id, 'street', { ...w, y: this.ground.rise(w.x, w.z) + this.ground.height(w.x, w.z) }, dt)
     })
   }
 }

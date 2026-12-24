@@ -3,7 +3,7 @@ import { placeNear, placesOf } from './places'
 import { dressCoast } from './render/Coast'
 import { Graphics } from './render/Graphics'
 import { AssetRegistry } from './render/AssetRegistry'
-import { loadGarage } from './render/models'
+import { loadCrowd, loadGarage } from './render/models'
 import { Sandbox } from './game/Sandbox'
 import { Chase } from './game/Chase'
 import { hud, root as overlay, gameHud } from './game/Hud'
@@ -44,10 +44,11 @@ async function start() {
 
   const scene = new Scene(),
     assets = new AssetRegistry()
-  const [library, street, garage] = await Promise.all([
+  const [library, street, garage, crowd] = await Promise.all([
     createLibrary(renderer),
     loadScene(`${tilesUrl}${manifest.scene.file}?v=${manifest.rev}`),
     loadGarage(),
+    loadCrowd(),
     assets.load(scene),
   ])
   const camera = new PerspectiveCamera(60, 1, 0.4, 9000)
@@ -64,7 +65,7 @@ async function start() {
   const scatters = [...plants.scatters, ...furnish(scene, street, collision)]
   const traffic = new Traffic(street, collision)
 
-  const game = new Sandbox(scene, street, manifest, traffic, fields, collision, garage, assets)
+  const game = new Sandbox(scene, street, manifest, traffic, fields, collision, garage, crowd)
   const paint = (seconds: number, dt: number, ready: boolean) => {
     for (const s of scatters) s.update(camera)
     plants.time.value = water.material.uniforms.time.value = seconds
@@ -231,6 +232,7 @@ async function start() {
     },
     ...(inspection && {
       teleport,
+      walkers: game.crowd.walkers,
       look(from?: [number, number, number], to?: [number, number, number], fov = 60) {
         fixedView = from && to ? { from, to, fov } : null
         resize()
@@ -270,6 +272,7 @@ declare global {
       readonly triangles: number
       readonly traffic: { x: number; z: number; speed: number }[]
       readonly pixelRatio: number
+      readonly walkers?: readonly { id: number; x: number; z: number; heading: number; speed: number }[]
       teleport?(x: number, z: number, heading?: number): void
       /** Pin the camera for inspection; call with no arguments to return to the chase view. */
       look?(from?: [number, number, number], to?: [number, number, number], fov?: number): void

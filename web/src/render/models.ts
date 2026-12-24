@@ -5,6 +5,9 @@ import {
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'meshoptimizer/decoder'
 import { handling, type Kind } from '../game/Handling'
+import motionUrl from './motion.json?url'
+import type { Motion } from './Skeleton'
+import { looks, type Look } from './wardrobe'
 
 declare const __MODELS__: Record<string, string>
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
@@ -46,7 +49,7 @@ export interface VehicleModel {
   pivot: Vector3
   /** Of the steering, upwards. */
   axis: Vector3
-  /** Where people sit, facing -z. */
+  /** Where people sit, facing -z. three.js takes the dots out of names: `driver`, `passenger`, `passenger3`. */
   seats: Map<string, Matrix4>
 }
 
@@ -82,4 +85,26 @@ export async function loadGarage(): Promise<Garage> {
   const kinds = Object.keys(handling) as Kind[]
   const models = await Promise.all(kinds.map(vehicle))
   return Object.fromEntries(kinds.map((kind, i) => [kind, models[i]])) as Garage
+}
+
+export interface Crowd {
+  motion: Motion
+  models: Record<Look, { near: BufferGeometry; far: BufferGeometry; skin: MeshStandardMaterial }>
+}
+export async function loadCrowd(): Promise<Crowd> {
+  const names = Object.keys(looks) as Look[]
+  const [motion, ...people] = await Promise.all([
+    fetch(motionUrl).then((response) => {
+      if (!response.ok) throw new Error(`People did not load (${response.status}).`)
+      return response.json() as Promise<Motion>
+    }),
+    ...names.map(async (look) => {
+      const { scene } = await loadModel(`people/${look}.glb`)
+      scene.updateMatrixWorld(true)
+      const near = scene.getObjectByName('near') as Mesh | undefined, far = scene.getObjectByName('far') as Mesh | undefined
+      if (!near || !far) throw new Error(`people/${look}.glb is incomplete.`)
+      return { near: baked(near), far: baked(far), skin: near.material as MeshStandardMaterial }
+    }),
+  ])
+  return { motion, models: Object.fromEntries(names.map((look, i) => [look, people[i]])) as Crowd['models'] }
 }

@@ -1,16 +1,4 @@
 {
-  "vehicles": {
-    "tuktuk": "vehicles/tuktuk.glb",
-    "ctb-bus": "vehicles/ctb-bus.glb",
-    "sedan": "vehicles/sedan.glb",
-    "scooter": "vehicles/scooter.glb",
-    "police": "vehicles/police.glb"
-  },
-  "npcs": {
-    "player": "npcs/player.glb",
-    "pedestrian": "npcs/pedestrian.glb",
-    "pedestrian-2": "npcs/pedestrian-2.glb"
-  },
   "landmarks": {
     "lotus_tower": { "file": "landmarks/lotus-tower.glb", "x": 1471.45, "z": -2.95, "height": 356 },
     "wtc": { "file": "landmarks/wtc.glb", "x": -119, "z": -623, "height": 152 },

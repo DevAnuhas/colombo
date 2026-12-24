@@ -1,17 +1,124 @@
 {
   "lotus_tower": {
-    "note": "Modelled in web/src/world/heroes.ts. OSM only has stacked cylinders that stop at 295 m.",
+    "note": "OSM only has stacked cylinders that stop at 295 m.",
     "at": "w728831229",
     "replaces": ["w728831229", "w1037347938", "w1037347939", "w1037347940", "w728831226", "w1040138492", "w1040139838", "w1040139839", "w1040139840"]
   },
   "seema_malaka": {
-    "note": "Three pavilions on platforms over Beira Lake, modelled in web/src/world/heroes.ts.",
+    "note": "Three pavilions on platforms over Beira Lake.",
     "at": "w1348845602",
     "replaces": ["w1348845597", "w1348845598", "w1348845600", "w1348845602", "w1465813469"]
   },
   "red_mosque": {
-    "note": "Jami Ul-Alfar in Pettah, modelled on this footprint in web/src/world/redMosque.ts. The other id is its light well.",
+    "note": "Jami Ul-Alfar in Pettah. The other id is its light well.",
     "at": "r20279441",
     "replaces": ["r20279441", "w1484694885"]
+  },
+  "itc_ratnadipa": {
+    "at": "w839411970",
+    "parts": { "hotel": "w839411970", "residences": "w839411969", "bridge": "w839559332", "pavilion": "w839411968" }
+  },
+  "one_galle_face": {
+    "at": "w1111779685",
+    "parts": { "mall": "w1111779685", "hotel": "w839411973", "office": "w705103818", "home1": "w839411971", "home2": "w839411972" },
+    "replaces": ["w839559330"]
+  },
+  "altair": {
+    "note": "The upright tower and the one leaning on it; the map cuts the leaning one into steps.",
+    "at": "w1054624848",
+    "parts": { "podium": "w1089881933", "upright": "w1054624848" },
+    "replaces": ["w1089881919", "w1089881920", "w1089881921", "w1089881922", "w1089881923", "w1089881924", "w1089881925", "w1089881926", "w1089881927", "w1089881928", "w1089881929", "w1089881930", "w1089881931", "w1089881932"]
+  },
+  "city_centre": {
+    "at": "w1054624847",
+    "parts": { "tower": "w1054624847", "mall": "w666495757" }
+  },
+  "cinnamon_life": {
+    "at": "w1487884348",
+    "parts": { "podium": "w1348853552", "slab": "w1487884348", "south": "w1487884349", "north": "w1487884350", "residence": "w1229068983", "suites": "w1060532522" }
+  },
+  "twin_peaks": {
+    "at": "w1229287238",
+    "parts": { "a": "w1229287238", "b": "w1229287239" },
+    "replaces": ["078f7f68-0aae-45e0-b35f-790e99691630", "1d2ff754-2b62-4759-9980-d371bf89ea7a"]
+  },
+  "wtc": {
+    "at": "w342461536",
+    "parts": { "west": "w288255456", "east": "w288255457", "podium": "w342461536" }
+  },
+  "bank_of_ceylon": {
+    "at": "w369399050",
+    "parts": { "tower": "w369399050", "podium": "w369398328" }
+  },
+  "grand_hyatt": {
+    "at": "w1348127366",
+    "parts": { "tower": "w1348127366", "podium": "w395619959" }
+  },
+  "hotel": {
+    "note": "Galle Face Hotel.",
+    "at": "w1430312630",
+    "parts": { "wings": "w1430312630", "north": "w341982694" },
+    "replaces": ["w341982691", "w341982692", "w341982695", "w1430312628", "w1430312631"]
+  },
+  "parliament": {
+    "note": "Old Parliament, now the Presidential Secretariat.",
+    "at": "w340617005",
+    "parts": { "hall": "w340617005" }
+  },
+  "station": {
+    "note": "Colombo Fort railway station.",
+    "at": "w232514810",
+    "parts": { "hall": "w232514810" }
+  },
+  "town_hall": {
+    "at": "w1026645578",
+    "parts": { "wings": "r13887429", "block": "w1026645577" },
+    "replaces": ["w1026645578"]
+  },
+  "sambodhi": {
+    "note": "Sambodhi Chaitya, a stupa on crossed arches.",
+    "at": "w528103954",
+    "parts": { "stairs": "w529354579", "bridge": "w1164844757" },
+    "replaces": ["w528103954", "w1348666030"]
+  },
+  "clock_tower": {
+    "note": "Old Colombo lighthouse on Chatham Street.",
+    "at": "w1465741240",
+    "replaces": ["w1465741240"]
+  },
+  "supreme_court": {
+    "at": "w105734017",
+    "parts": { "wings": "w105734017" }
+  },
+  "taj_samudra": {
+    "at": "w341944267",
+    "parts": { "wings": "w341944267" }
+  },
+  "cinnamon_lakeside": {
+    "at": "w262171721",
+    "parts": { "terraces": "w262171721" }
+  },
+  "cargills": {
+    "at": "w374793744",
+    "parts": { "block": "w374793744" }
+  },
+  "grand_oriental": {
+    "at": "w262528224",
+    "parts": { "block": "w262528224" }
+  },
+  "blocks": {
+    "note": "Towers that are one footprint and one facade: web/src/world/landmarks/towers.ts describes each by its name here.",
+    "at": "w810403556",
+    "parts": {
+      "hilton": "w263768175", "hilton_podium": "w263768176", "galadari": "w263768173", "transworks": "w1339819185",
+      "luna": "w1229256217", "on320": "r13892838", "trizen1": "w1487884354", "trizen2": "w1487884355", "trizen3": "w1487884356",
+      "empire_a": "w520528679", "empire_b": "w520528680", "access": "w1229284673", "hilton_homes": "w1487884353",
+      "monarch": "w341957364", "emperor": "w300950813", "crescat": "w300950811", "iceland": "w300950817", "capital_trust": "w810403556",
+      "destiny": "w1467037484", "metro_a": "w1229068984", "metro_b": "w1229068985", "metro_c": "w1229068986", "sampath": "w513773164",
+      "nawaloka": "w514622968", "hnb": "w231068281", "seylan": "w256199750", "seylan_homes": "w256199751", "seylan_fort": "w262527815",
+      "peoples_bank": "w1229016095", "peoples_tower": "w1466842008", "inland_revenue": "w359993783", "electricity_board": "w810406775",
+      "air_force": "w639305022", "central_bank": "w341980668", "central_bank_annex": "w341980667", "post_office": "w224060484",
+      "cinnamon_grand": "w300950810", "parkland": "w692208097", "union_place": "w1229257872", "customs_tower": "w355230315"
+    }
   }
 }

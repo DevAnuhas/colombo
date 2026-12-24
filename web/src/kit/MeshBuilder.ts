@@ -121,7 +121,7 @@ export class MeshBuilder {
 
   /** Box standing out from a wall. `skip` drops faces nobody can see: f(ront) t(op) b(ottom) s(ides) k (back). */
   box(f: Frame, u0: number, u1: number, y0: number, y1: number, d0: number, d1: number, skip = 'k') {
-    if (u1 - u0 < 0.02 || y1 - y0 < 0.02 || d1 - d0 < 0.02) return
+    if (u1 - u0 < 0.02 || y1 - y0 < 0.02 || d1 - d0 < 0.02) return this
     const P = (u: number, y: number, d: number) => MeshBuilder.at(f, u, y, d)
     const w = u1 - u0, h = y1 - y0, out: Vec3 = [f.nx, 0, f.nz]
     if (!skip.includes('f')) this.quad([P(u0, y0, d1), P(u1, y0, d1), P(u1, y1, d1), P(u0, y1, d1)], out, [[0, 0], [w, 0], [w, h], [0, h]])
@@ -132,6 +132,7 @@ export class MeshBuilder {
       this.quad([P(u0, y0, d0), P(u0, y0, d1), P(u0, y1, d1), P(u0, y1, d0)], [-f.tx, 0, -f.tz])
       this.quad([P(u1, y0, d0), P(u1, y0, d1), P(u1, y1, d1), P(u1, y1, d0)], [f.tx, 0, f.tz])
     }
+    return this
   }
 
   /** Upright cylinder with a lid; `flat` keeps the lid off for posts. */

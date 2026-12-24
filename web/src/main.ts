@@ -55,8 +55,8 @@ async function start() {
   const fields = new Fields(manifest)
   renderer.initTexture(fields.texture)
   const { tiles: materials, water } = createMaterials(library, fields)
-  const streamer = new TileStreamer(scene, manifest, materials, collision, tilesUrl, fields, renderer, assets.overrides, TRAILER ? EVERYTHING : undefined)
-  addHeroes(scene, manifest, assets.replaced)
+  const streamer = new TileStreamer(scene, manifest, materials, collision, tilesUrl, fields, renderer, TRAILER ? EVERYTHING : undefined)
+  addHeroes(scene, manifest, materials.buildings, collision, assets.replaced)
   dressCoast(scene, street)
   const plants = plantTrees(scene, street, collision)
   const scatters = [...plants.scatters, ...furnish(scene, street, collision)]

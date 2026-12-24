@@ -87,7 +87,7 @@ const chase = (from: P3, to: P3, onLine: boolean) =>
   keys(
     Array.from({ length: 14 }, (_, i): P3 => {
       const t = i / 2 - LEAD,
-        swing = MathUtils.smoothstep(t, 1.8, 4.6)
+        swing = MathUtils.smoothstep(t, 2.3, 4.8) // not before the one-way sign on the left is behind
       const [ahead, side, y] = from.map((v, k) => MathUtils.lerp(v, to[k], swing))
       const [x, z] = street(START + t * PACE + ahead, side),
         line = tuk(t + ahead / PACE),

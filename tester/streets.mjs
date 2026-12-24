@@ -8,9 +8,9 @@ const long = (points) => points.slice(1).reduce((sum, p, i) => sum + Math.hypot(
 /** Points every half metre along a line. */
 export const walk = (points) => points.slice(1).flatMap((b, i) => { const a = points[i], n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) * 2)); return Array.from({ length: n }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]) })
 
-/** Every street once in each direction it may be driven. `side` is how far left of its middle to drive. */
-export const lanesOf = (scene) => scene.roads.flatMap(([from, to, oneway, , width, ...flat]) => {
-  const points = Array.from({ length: flat.length / 2 }, (_, i) => [flat[i * 2] / 10, flat[i * 2 + 1] / 10]), lane = { from, to, side: oneway ? 0 : width / 40, points }
+/** Every street once in each direction it may be driven. `side` is how far left of its middle to drive, `up` a flyover. */
+export const lanesOf = (scene) => scene.roads.flatMap(([from, to, oneway, , width, ...flat], i) => {
+  const points = Array.from({ length: flat.length / 2 }, (_, i) => [flat[i * 2] / 10, flat[i * 2 + 1] / 10]), lane = { from, to, side: oneway ? 0 : width / 40, points, up: scene.raised.some(([road]) => road === i) }
   return oneway ? [lane] : [lane, { ...lane, from: to, to: from, points: [...points].reverse() }]
 })
 

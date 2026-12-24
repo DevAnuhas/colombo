@@ -129,20 +129,20 @@ export class Vehicles {
 
   /** `id` tells vehicles apart from frame to frame. */
   draw(id: number, car: Car, dt: number, flashing = false) {
-    const { kind, x, z } = car, spec = handling[kind], batch = this.batches[kind], { model } = batch, { ground, camera } = this
+    const { kind, x, y, z } = car, spec = handling[kind], batch = this.batches[kind], { model } = batch, { ground, camera } = this
     let pose = this.poses.get(id)
     if (!pose) this.poses.set(id, (pose = { travel: 0, steer: car.steer, pitch: 0, lean: 0, speed: car.speed, body: new Matrix4(), level: 0, seen: true }))
     pose.seen = true
 
     const away = Math.hypot(x - camera.position.x, z - camera.position.z), reach = spec.span + spec.radius
-    this.sphere.center.set(x, ground.rise(x, z) + 1, z)
+    this.sphere.center.set(x, ground.rise(x, z, y) + 1, z)
     this.sphere.radius = reach + 0.6
     const visible = this.frustum.intersectsSphere(this.sphere)
     pose.level = visible ? (away < NEAR ? 2 : 1) : away < 60 ? 1 : 0 // out of sight, but its shadow may not be
     if (!pose.level) return
 
     const dx = Math.sin(car.heading), dz = -Math.cos(car.heading), d = spec.base / 2
-    const height = (f: number) => ground.rise(x + f * dx, z + f * dz) + ground.height(x + f * dx, z + f * dz)
+    const height = (f: number) => ground.rise(x + f * dx, z + f * dz, y) + ground.height(x + f * dx, z + f * dz, y)
     const a = height(d), b = height(-d), ease = Math.min(1, dt * 8), leans = bike(kind)
     const push = (car.speed - pose.speed) / Math.max(dt, 0.01), pull = (car.speed * car.speed * Math.tan(car.steer)) / spec.base
     pose.steer += (car.steer - pose.steer) * Math.min(1, dt * 14)

@@ -80,7 +80,7 @@ export function furnish(scene: Scene, data: SceneData, collision: Collision) {
   scatters.push(new Scatter(scene, spread(lamps.length / 4, (out, i) => {
     const [x, z, t, rise] = lamps.slice(i * 4, i * 4 + 4)
     place(out, i, x / 10, PAVEMENT + rise / 100, z / 10, t * TURN)
-    posts.push(x / 10, z / 10, 0.12)
+    if (rise < 200) posts.push(x / 10, z / 10, 0.12) // the others stand on the parapet of a flyover
   }), [{ geometry: lamp(true), material, until: 60 }, { geometry: lamp(false), material, until: 420 }], 5, 4.5))
 
   for (const roomy of [1, 0]) {

@@ -14,12 +14,18 @@ export const bike = (kind: Kind) => kind === 'scooter' || kind === 'police'
 export type Spec = (typeof handling)[Kind]
 export interface Driver {
   x: number
+  /** Height of the bridge or flyover it is on. */
+  y?: number
   z: number
   heading: number
   speed: number
   steer: number
   braking: boolean
 }
-export type Ground = { rise(x: number, z: number): number; height(x: number, z: number): number }
+/**
+ * What is under a point: how far a bridge lifts the street, and how much higher the ground is than the street. `near` is
+ * how high the thing itself is: on a flyover it stands on the deck, below one on the street.
+ */
+export interface Ground { rise(x: number, z: number, near: number | undefined): number; height(x: number, z: number, near: number | undefined): number }
 export type Car = Driver & { kind: Kind; color: string }
 export const paint = '#cb241f'

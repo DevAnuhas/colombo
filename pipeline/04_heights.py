@@ -7,7 +7,7 @@ from collections import Counter
 import numpy as np
 import shapely
 
-from common import EXTENT, FLOOR_M, OVERRIDES, WORK, load, load_overrides, num, polygons, road_width, unit
+from common import EXTENT, FLOOR_M, OVERRIDES, WORK, load, load_overrides, num, polygons, unit
 from paint import BARE, FLAT, SHEET_ROOF, SHEETED, SLAB_ROOF, STALL_ROOF, STYLE, TILE_ROOF, TILED, WALL, pick, rgb, ring
 
 
@@ -100,7 +100,7 @@ def quad(poly):
     return q if np.abs((side * np.roll(side, 1, axis=0)).sum(axis=1)).max() < 0.36 else None  # corners within 21 degrees of square
 
 
-layers, merged = load("layers"), load("buildings")
+layers, merged, streets = load("layers"), load("buildings"), load("streets")
 overrides = load_overrides()
 with open(OVERRIDES / "facades.csv", newline="") as f:
     facades = {r["osm_id"]: r for r in csv.DictReader(f)}
@@ -114,9 +114,9 @@ port = shapely.union_all(
 open_ground = shapely.union_all([a["geom"] for a in layers["areas"]
                                  if a["class"] in ("park", "beach", "pitch", "recreation_ground") and a["geom"].area > 1e4])
 shapely.prepare(open_ground)
-roads = [(r["geom"], w) for r in layers["roads"] if (w := road_width(r["tags"]))]
-road_tree = shapely.STRtree([g for g, _ in roads])
-main_roads = shapely.union_all([r["geom"] for r in layers["roads"] if r["tags"]["highway"] in ("trunk", "primary", "secondary")])
+roads = [(shapely.LineString(e["line"]), 2 * e["half"], e["cls"]) for e in streets["edges"] if not e["up"]]
+road_tree = shapely.STRtree([g for g, *_ in roads])
+main_roads = shapely.union_all([g for g, _, cls in roads if cls in ("trunk", "primary", "secondary")])
 shapely.prepare(main_roads)
 
 out, how, passages, hero_at = [], Counter(), 0, {}
@@ -166,10 +166,10 @@ for b in merged["buildings"] + merged["parts"]:
 
     solids = []
     for poly in b["polys"]:
-        crossing = [g.buffer(w / 2, cap_style="flat") for g, w in (roads[i] for i in road_tree.query(poly, predicate="intersects"))
+        crossing = [g.buffer(w / 2, cap_style="flat") for g, w, _ in (roads[i] for i in road_tree.query(poly, predicate="intersects"))
                     if g.intersection(poly).length > 1] if base < 5 else []
         if crossing and tags.get("building") != "roof":
-            # A mapped road runs through the footprint: open a 5 m passage instead of walling it off.
+            # A driveway or a covered street runs through what the last step left: open a 5 m passage instead of walling it off.
             tunnel = shapely.union_all(crossing)
             passages += 1
             solids += [(p, base, top) for p in polygons(poly.difference(tunnel)) if p.area > 4]
@@ -254,11 +254,11 @@ ahead = rays(0.3, 15)
 for i, k in tree.query(ahead, predicate="intersects").T:
     if k != owner[i] and bases[k] < 4:
         clear[i] = min(clear[i], shapely.distance(shapes[k], shapely.points(*mid[i])))
-streets = [(r["geom"], w) for r in layers["roads"] if (w := road_width(r["tags"])) and r["tags"]["highway"] != "service"]
-street_tree = shapely.STRtree([g for g, _ in streets])
+fronts = [(g, w) for g, w, cls in roads if cls != "service"]
+street_tree = shapely.STRtree([g for g, _ in fronts])
 street = np.zeros(len(a), bool)
 for i, k in street_tree.query(rays(0.0, 18), predicate="intersects").T:
-    gap = shapely.distance(streets[k][0], shapely.points(*mid[i])) - streets[k][1] / 2
+    gap = shapely.distance(fronts[k][0], shapely.points(*mid[i])) - fronts[k][1] / 2
     if gap < clear[i] + 1:
         street[i] = True
         clear[i] = min(clear[i], max(gap, 0))

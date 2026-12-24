@@ -3,6 +3,7 @@ import { placeNear, placesOf } from './places'
 import { dressCoast } from './render/Coast'
 import { Graphics } from './render/Graphics'
 import { AssetRegistry } from './render/AssetRegistry'
+import { loadGarage } from './render/models'
 import { Sandbox } from './game/Sandbox'
 import { Chase } from './game/Chase'
 import { hud, root as overlay, gameHud } from './game/Hud'
@@ -43,9 +44,10 @@ async function start() {
 
   const scene = new Scene(),
     assets = new AssetRegistry()
-  const [library, street] = await Promise.all([
+  const [library, street, garage] = await Promise.all([
     createLibrary(renderer),
     loadScene(`${tilesUrl}${manifest.scene.file}?v=${manifest.rev}`),
+    loadGarage(),
     assets.load(scene),
   ])
   const camera = new PerspectiveCamera(60, 1, 0.4, 9000)
@@ -60,9 +62,9 @@ async function start() {
   dressCoast(scene, street)
   const plants = plantTrees(scene, street, collision)
   const scatters = [...plants.scatters, ...furnish(scene, street, collision)]
-  const traffic = new Traffic(scene, street, collision, (x, z) => fields.rise(x, z))
+  const traffic = new Traffic(street, collision)
 
-  const game = new Sandbox(scene, street, manifest, traffic, fields, collision, assets)
+  const game = new Sandbox(scene, street, manifest, traffic, fields, collision, garage, assets)
   const paint = (seconds: number, dt: number, ready: boolean) => {
     for (const s of scatters) s.update(camera)
     plants.time.value = water.material.uniforms.time.value = seconds

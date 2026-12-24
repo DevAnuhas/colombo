@@ -3,12 +3,10 @@
  * has reserved, the way trains do. Reservations never overlap, so neither do vehicles. A junction is reserved in one
  * piece, up to where the tail clears it, so nobody stops in the middle and blocks the others.
  */
-import { Color, Frustum, InstancedMesh, Matrix4, Sphere, Vector3, type PerspectiveCamera, type Scene } from 'three'
+import { Frustum, Matrix4, Sphere, Vector3, type PerspectiveCamera } from 'three'
 import { handling, type Kind as VehicleKind } from '../game/Handling'
 import type { Collision } from '../ride/Collision'
-import { contactShade, modelMaterial } from '../world/model'
 import { random } from '../world/plants'
-import { place } from '../world/Scatter'
 import { createFleet, type Kind } from './fleet'
 import type { SceneData } from './scene'
 
@@ -37,10 +35,10 @@ interface Way { edge: Edge; forward: boolean }
 interface Disc { x: number; z: number; r: number; car: Car; pose: number; cell: number }
 /** Stretch of path through a junction: enter at `from` only when everything up to `to` is free. */
 interface Crossing { from: number; to: number; /** Where the lane before it ends, and which way that was. */ cut: number; way: Way; into: Way }
-const names: VehicleKind[] = ['tuktuk', 'ctb-bus', 'sedan', 'van']
 interface Car {
-  kind: Kind; index: number; live: boolean
-  tint: Color
+  kind: Kind; color: string; live: boolean
+  /** Tells apart those of a kind. */
+  index: number
   lane: number; way: Way
   /** The path: points, speed limits and how far left and right of it there is road. Index 0 is path point `first`. */
   first: number; px: number[]; pz: number[]; top: number[]; left: number[]; right: number[]
@@ -66,9 +64,7 @@ export class Traffic {
   private readonly cars: Car[] = []
   /** Parked cars and responding patrols also occupy lane space. */
   obstacles: Player[] = []
-  readonly detailed = new Set<number>()
   private readonly fleet = createFleet()
-  private readonly meshes: InstancedMesh[][]
   /** Ways a kind can take without ever running out of road, and places along them. */
   private readonly routes: { open: Set<string>; spots: { way: Way; s: number; x: number; z: number }[] }[]
   private readonly cells = new Map<number, Disc[]>()
@@ -81,7 +77,7 @@ export class Traffic {
   /** When the street last filled up from empty. */
   private opened = 0
 
-  constructor(scene: Scene, { roads }: SceneData, private readonly collision: Collision, private readonly rise: (x: number, z: number) => number = () => 0, seed = 4) {
+  constructor({ roads }: SceneData, private readonly collision: Collision, seed = 4) {
     this.random = random(seed)
     this.edges = roads.map(([a, b, oneway, rank, width, ...flat]) => {
       const pts = Float32Array.from(flat, (v) => v / 10), at = new Float32Array(pts.length / 2)
@@ -99,33 +95,13 @@ export class Traffic {
     measure() // narrower carriageways can have fewer lanes, and so fewer junctions
     this.routes = this.fleet.map((kind) => this.route(kind))
 
-    const material = modelMaterial({ value: 0.12 }), shade = contactShade()
-    this.meshes = this.fleet.map((kind, k) => {
-      const parts: InstancedMesh[] = kind.geometry.map((g) => new InstancedMesh(g, material, kind.count))
-      if (kind.decal) parts.push(new InstancedMesh(kind.decal.geometry, kind.decal.material, kind.count))
-      const patch = shade.geometry.clone().scale(kind.wide * 1.5, 1, kind.long * 1.22).translate(0, 0.012, 0)
-      parts.push(new InstancedMesh(patch, shade.material, kind.count))
-      for (const mesh of parts) {
-        mesh.frustumCulled = false
-        mesh.receiveShadow = true
-        scene.add(mesh)
-      }
-      parts[0].castShadow = parts[1].castShadow = true
-      for (let index = 0; index < kind.count; index++) {
-        const tint = new Color(kind.colors[(index * 3 + k) % kind.colors.length])
-        this.cars.push({ kind, index, tint, live: false, held: [], body: [] } as unknown as Car)
-      }
-      return parts
-    })
+    for (const [k, kind] of this.fleet.entries()) for (let i = 0; i < kind.count; i++)
+      this.cars.push({ kind, index: i, color: kind.colors[(i * 3 + k) % kind.colors.length], live: false, held: [], body: [] } as unknown as Car)
   }
 
   /** Where everybody is right now. */
   get positions() {
-    return this.cars.flatMap(({ live, x, z, heading, speed, kind, index }, id) => {
-      if (!live) return []
-      const k = this.fleet.indexOf(kind)
-      return [{ id, x, z, heading, speed, kind: names[k], color: kind.colors[(index * 3 + k) % kind.colors.length], long: kind.long, wide: kind.wide }]
-    })
+    return this.cars.flatMap(({ live, x, z, heading, speed, color, kind: { name, long, wide } }, id) => live ? [{ id, x, z, heading, speed, color, kind: name, long, wide }] : [])
   }
 
   claimVehicle(id: number) {
@@ -142,7 +118,7 @@ export class Traffic {
       if (!car.live) this.spawn(car, player)
       if (car.live) this.drive(car, step, player)
     }
-    this.draw(player, camera)
+    this.block(player)
   }
 
   /** Start over around a player who has jumped somewhere else. The same seed brings the same traffic. */
@@ -155,37 +131,13 @@ export class Traffic {
     this.opened = this.now
   }
 
-  private draw(player: Player, camera: PerspectiveCamera) {
-    const matrix = new Float32Array(16), circles: number[] = []
-    // Pack the two levels separately. A zero matrix still costs the GPU every
-    // vertex of the unused high-detail model, including in both shadow passes.
-    for (const parts of this.meshes) for (const mesh of parts) mesh.count = 0
-    for (const [id, car] of this.cars.entries()) {
-      if (!car.live) continue
-      const { kind, x, z } = car
-      const distance = Math.hypot(x - camera.position.x, z - camera.position.z)
-      this.sphere.center.set(x, this.rise(x, z) + 1, z)
-      if (!this.detailed.has(id) && (distance < 60 || this.frustum.intersectsSphere(this.sphere))) {
-        const dx = Math.sin(car.heading) * kind.long * 0.6, dz = -Math.cos(car.heading) * kind.long * 0.6, front = this.rise(x + dx, z + dz), back = this.rise(x - dx, z - dz)
-        place(matrix, 0, x, (front + back) / 2, z, car.heading, 1, 1, Math.atan2(front - back, kind.long * 1.2))
-        const parts = this.meshes[this.fleet.indexOf(kind)]
-        const body = parts[distance < 35 ? 0 : 1]
-        body.setColorAt(body.count, car.tint)
-        for (const mesh of parts) {
-          if (mesh !== body && (mesh === parts[0] || mesh === parts[1])) continue
-          const instances = mesh.instanceMatrix.array as Float32Array
-          instances.set(matrix, mesh.count++ * 16)
-        }
-      }
-      if (Math.hypot(x - player.x, z - player.z) > 14) continue
+  /** What the player can bump into. */
+  private block(player: Player) {
+    const circles: number[] = []
+    for (const { live, kind, x, z, heading } of this.cars) {
+      if (!live || Math.hypot(x - player.x, z - player.z) > 14) continue
       const n = Math.max(2, Math.round(kind.long / kind.wide)), reach = kind.long - kind.wide
-      for (let i = 0; i < n; i++) { const u = ((i / (n - 1)) * 2 - 1) * reach; circles.push(x + Math.sin(car.heading) * u, z - Math.cos(car.heading) * u, kind.wide) }
-    }
-    for (const parts of this.meshes) for (const mesh of parts) {
-      mesh.visible = mesh.count > 0
-      if (!mesh.visible) continue
-      mesh.instanceMatrix.needsUpdate = true
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+      for (let i = 0; i < n; i++) { const u = ((i / (n - 1)) * 2 - 1) * reach; circles.push(x + Math.sin(heading) * u, z - Math.cos(heading) * u, kind.wide) }
     }
     this.collision.movers = circles
   }

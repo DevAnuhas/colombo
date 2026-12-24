@@ -1,6 +1,6 @@
 import { Vector3, type PerspectiveCamera } from 'three'
 import type { Collision } from '../ride/Collision'
-import type { Ground } from '../ride/tuktuk'
+import type { Ground } from './Handling'
 import { angle } from './Roads'
 import type { Sandbox } from './Sandbox'
 

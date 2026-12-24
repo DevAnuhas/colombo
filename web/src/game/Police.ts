@@ -47,7 +47,7 @@ export class Police {
       const t = (aim.x - line.a.x) * Math.sin(line.heading) - (aim.z - line.a.z) * Math.cos(line.heading)
       const at = along(line.a, line.heading, Math.max(0, Math.min(line.length, t)))
       const d = distance(aim, at)
-      if (d >= score || distance(at, p) < 22 || this.collision.circle(at.x, at.z, 1.5) || this.patrols.some((o) => distance(o, at) < 8)) continue
+      if (d >= score || distance(at, p) < 22 || this.collision.circle(at.x, at.z, 1) || this.patrols.some((o) => distance(o, at) < 6)) continue
       spawn = at
       score = d
     }
@@ -87,7 +87,7 @@ export class Police {
     for (const [i, car] of this.patrols.entries()) {
       const d = distance(car, p)
       const clear = distance(car, sighting) < 32 && this.collision.clear(car.x, car.z, sighting.x, sighting.z) === 1
-      // First car follows. Reinforcements aim ahead and come in from opposite sides.
+      // The first one follows. Reinforcements aim ahead and come in from opposite sides.
       const target = along(sighting, sighting.heading, i ? Math.max(4, sighting.speed * 0.65) : -2, i ? (i === 1 ? -2.3 : 2.3) : 0)
       if ((car.reroute -= dt) <= 0) {
         car.path = clear ? [] : this.roads.route(car, sighting)
@@ -102,8 +102,8 @@ export class Police {
       car.braking = car.speed > desired + 0.4
       car.speed += Math.max(-12 * dt, Math.min(6 * dt, desired - car.speed))
       const next = along(car, car.heading, car.speed * dt)
-      if (distance(next, p) < 3.3 || this.patrols.some((o) => o !== car && distance(o, next) < 4)) car.speed = 0
-      else if (this.collision.circle(next.x, next.z, 1.04)) {
+      if (distance(next, p) < 2.9 || this.patrols.some((o) => o !== car && distance(o, next) < 2.6)) car.speed = 0
+      else if (this.collision.circle(next.x, next.z, 0.7)) {
         car.heading += 2.5 * dt
         car.speed *= 0.84
         car.reroute = 0

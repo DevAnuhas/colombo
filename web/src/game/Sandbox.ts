@@ -7,6 +7,7 @@ import type { Fields } from '../world/surfaces'
 import type { Manifest } from '../tiles/format'
 import type { AssetRegistry } from '../render/AssetRegistry'
 import { People } from '../render/People'
+import type { Garage } from '../render/models'
 import { Vehicles } from '../render/Vehicles'
 import { StreetLights } from '../render/StreetLights'
 import { along, angle, bearing, distance, Roads, type Point } from './Roads'
@@ -47,6 +48,7 @@ export class Sandbox {
     private traffic: Traffic,
     private fields: Fields,
     private collision: Collision,
+    garage: Garage,
     assets: AssetRegistry,
   ) {
     const { x0, z0, n } = manifest.grid,
@@ -58,8 +60,8 @@ export class Sandbox {
     this.crowd = new Pedestrians(this.roads, collision, fields)
     this.jobs = new Jobs(this.roads, this.crowd)
     this.people = new People(scene, assets)
-    this.vehicles = new Vehicles(scene, fields, assets)
-    this.lights = new StreetLights(scene, data, fields)
+    this.vehicles = new Vehicles(scene, fields, garage)
+    this.lights = new StreetLights(scene, data, fields, garage)
   }
   get honking() {
     return this.honk > 0
@@ -79,7 +81,6 @@ export class Sandbox {
     if (local) return
     this.traffic.restart(seed)
     this.previous.clear()
-    this.traffic.detailed.clear()
     this.collision.movers = []
     this.crowd.reset(seed)
     if (seed !== undefined) this.vehicles.rest()
@@ -209,25 +210,19 @@ export class Sandbox {
     this.honk -= dt
     this.jobs.update(dt, p, this.kind)
     traffic.obstacles = [...this.parked, ...police.patrols]
-    traffic.detailed.clear()
-    const nearby = traffic.positions
-      .filter((c) => distance(c, p) < 24)
-      .sort((a, b) => distance(a, p) - distance(b, p))
-      .slice(0, 5)
-    for (const c of nearby) traffic.detailed.add(c.id)
     traffic.update(dt, car ?? p, camera)
+    vehicles.begin(camera)
     const others = traffic.positions
-    for (const c of others)
-      if (traffic.detailed.has(c.id)) {
-        const prev = this.previous.get(c.id) ?? c
-        const steer = Math.atan((handling[c.kind].base * angle(c.heading, prev.heading)) / Math.max(0.1, c.speed * dt))
-        vehicles.draw(c.id, { ...c, steer, braking: c.speed < prev.speed - 0.02 }, dt)
-        this.previous.set(c.id, c)
-      }
-    if (car) vehicles.draw(-1, car, dt, true, car.kind === 'police', this.jobs.active === 'hustle' && !this.jobs.passenger)
+    for (const c of others) {
+      const prev = this.previous.get(c.id) ?? c, { base, lock } = handling[c.kind]
+      const steer = Math.atan((base * angle(c.heading, prev.heading)) / Math.max(0.1, c.speed * dt))
+      vehicles.draw(c.id, { ...c, steer: Math.max(-lock, Math.min(lock, steer)), braking: c.speed < prev.speed - 0.02 }, dt)
+      this.previous.set(c.id, c)
+    }
+    if (car) vehicles.draw(-1, car, dt, car.kind === 'police')
     const solid = (c: Car, id: number, patrol: boolean) => {
       if (distance(p, c) > 300) return
-      vehicles.draw(id, c, dt, patrol, patrol)
+      vehicles.draw(id, c, dt, patrol)
       const { span, radius } = handling[c.kind],
         n = Math.ceil(span / radius)
       for (let i = 0; i <= n; i++) {

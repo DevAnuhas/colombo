@@ -8,7 +8,7 @@ nothing to install.
 https://github.com/user-attachments/assets/05015a07-26fd-4a71-a2cc-4147d4558fa7
 
 The map covers 3 x 3 km: Fort, Galle Face, Beira Lake, Slave Island, Pettah and the Lotus Tower. Pick up fares, race the
-clock down the coast, get out and walk, or take a police car and see how long you last.
+clock down the coast, get out and walk, or take a police bike and see how long you last.
 
 ## Controls
 

@@ -59,11 +59,11 @@ export class Chase {
       bz = Math.cos(h) * distance * Math.cos(this.pitch)
     const free = Math.max(0.18, this.collision.clear(p.x, p.z, p.x + bx, p.z + bz) - 0.06)
     this.reach = free < this.reach ? free : this.reach + (free - this.reach) * Math.min(1, dt * 3)
-    const base = ground.rise(p.x, p.z) + game.air * 0.44
+    const base = p.y + game.air * 0.44
     const lift = (foot ? 1.98 : bus ? 4.75 : 2.72) + (1 - this.reach) * 1.6 + Math.sin(this.pitch) * distance
     camera.position.set(p.x + bx * this.reach, base + Math.max(0.48, lift), p.z + bz * this.reach)
     const lead = foot ? 2.3 : 5
     target.set(p.x + Math.sin(h) * lead, 0, p.z - Math.cos(h) * lead)
-    camera.lookAt(target.setY((foot ? 1.24 : bus ? 2.55 : 1.78) + (base + ground.rise(target.x, target.z)) / 2 - this.pitch * lead))
+    camera.lookAt(target.setY((foot ? 1.24 : bus ? 2.55 : 1.78) + (base + ground.rise(target.x, target.z, p.y)) / 2 - this.pitch * lead))
   }
 }

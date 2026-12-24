@@ -1,7 +1,8 @@
 /**
  * Ambient vehicles on the road graph. Each one follows a lane path planned well ahead, and may only move into space it
  * has reserved, the way trains do. Reservations never overlap, so neither do vehicles. A junction is reserved in one
- * piece, up to where the tail clears it, so nobody stops in the middle and blocks the others.
+ * piece, up to where the tail clears it, so nobody stops in the middle and blocks the others. At a red light nobody
+ * reserves anything past the stop line, so whoever has already claimed the road beyond it still clears the junction.
  */
 import { Color, Frustum, InstancedMesh, Matrix4, Sphere, Vector3, type PerspectiveCamera, type Scene } from 'three'
 import { handling, type Kind as VehicleKind } from '../game/Handling'
@@ -10,13 +11,14 @@ import { contactShade, modelMaterial } from '../world/model'
 import { random } from '../world/plants'
 import { place } from '../world/Scatter'
 import { createFleet, type Kind } from './fleet'
+import { GREEN, Lights, WARN } from './lights'
 import type { SceneData } from './scene'
 
 const FAR = 300, GONE = 380, SHY = 170 // metres from the player: farthest spawn, recycling distance, and how far away a spawn in plain sight goes unnoticed
 const LIMIT = [6.5, 9.5, 12] // m/s by road rank
-const LANE = 3.1
+const LANE = 2.6 // metres a lane needs at the least
 const STEP = 0.75 // metres between path points; every index and pose below counts these
-const BRAKE = 3, PULL = 2.3 // m/s2
+const BRAKE = 3, HARD = 4, PULL = 2.3 // m/s2, HARD when a light changes
 const GRIP = 3 // sideways, m/s2
 const CREEP = 2.8 // m/s round the tightest corner
 const MARGIN = 0.2 // metres kept free around a vehicle
@@ -26,16 +28,19 @@ const OVERDUE = 6 // seconds after which nobody may even roll into the space it 
 const BERTH = 5 // metres between a waiting vehicle and the player, enough to swing out from
 const CELL = 4
 const FEWEST = 44 // vehicles that stay on the road however bad the jam
+const APART = 2.5 // metres of height between a flyover and the street below it
 
-export interface Player { x: number; z: number; heading: number; speed: number; kind?: VehicleKind }
-interface Edge { a: number; b: number; oneway: boolean; ring: boolean; rank: number; half: number; pts: Float32Array; at: Float32Array; length: number; inset: [number, number]
+export interface Player { x: number; y?: number; z: number; heading: number; speed: number; kind?: VehicleKind }
+interface Edge { index: number; /** Marked lanes from a to b, and back. */ lanes: [number, number]; /** Heights of its points, on a flyover. */ y: Float32Array | null; a: number; b: number; oneway: boolean; ring: boolean; rank: number; half: number; pts: Float32Array; at: Float32Array; length: number; inset: [number, number]
   /** Usable width either side of the centreline, looking from a to b. Less than `half` where another carriageway overlaps. */
   left: number; right: number
 }
 interface Way { edge: Edge; forward: boolean }
 /** Reserved space. `pose` is the path point it belongs to; -1 marks the vehicle's own body. */
-interface Disc { x: number; z: number; r: number; car: Car; pose: number; cell: number }
+interface Disc { x: number; y: number; z: number; r: number; car: Car; pose: number; cell: number }
 /** Stretch of path through a junction: enter at `from` only when everything up to `to` is free. */
+/** A stop line with lights: the last path point to wait at, and where on the path the nose is over the line. */
+interface Stop { at: number; over: number; set: number; phase: number }
 interface Crossing { from: number; to: number; /** Where the lane before it ends, and which way that was. */ cut: number; way: Way; into: Way }
 const names: VehicleKind[] = ['tuktuk', 'ctb-bus', 'sedan', 'van']
 interface Car {
@@ -43,12 +48,16 @@ interface Car {
   tint: Color
   lane: number; way: Way
   /** The path: points, speed limits and how far left and right of it there is road. Index 0 is path point `first`. */
-  first: number; px: number[]; pz: number[]; top: number[]; left: number[]; right: number[]
+  first: number; px: number[]; py: number[]; pz: number[]; top: number[]; left: number[]; right: number[]
   crossings: Crossing[]
+  /** Stop lines with traffic lights ahead, by the path point where it waits. */
+  stops: Stop[]
+  /** The road before the one its path ends on. */
+  before: Edge | null
   /** Path point under the front axle, and the last one reserved. */
   at: number; end: number
   held: Disc[]; body: Disc[]
-  x: number; z: number; heading: number; speed: number
+  x: number; y: number; z: number; heading: number; speed: number
   idle: number; retry: number
   /** When it started waiting for a junction, what it asked for and who is in the way. */
   waiting: number; claim: number[]; blocker: Car | null
@@ -60,8 +69,16 @@ interface Car {
 
 const turnBetween = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b))
 
+/** The points of a path, one list per value. */
+const tracks = ({ px, py, pz, top, left, right }: Car) => [px, py, pz, top, left, right]
+
 export class Traffic {
+  readonly lights: Lights
   private readonly edges: Edge[]
+  /** Runs of roads that may not be driven one after the other. */
+  private readonly banned: Set<string>
+  /** Stop lines with lights, by road and direction: metres along the way, and where they are and which way traffic passes them. */
+  private readonly lines = new Map<string, { at: number; set: number; phase: number; x: number; z: number; dx: number; dz: number }[]>()
   private readonly exits = new Map<number, Way[]>()
   private readonly cars: Car[] = []
   /** Parked cars and responding patrols also occupy lane space. */
@@ -76,23 +93,35 @@ export class Traffic {
   private readonly frustum = new Frustum()
   private readonly sphere = new Sphere(new Vector3(), 6)
   private readonly view = new Matrix4()
-  private readonly p = { x: 0, z: 0, heading: 0 }
+  private readonly p = { x: 0, y: 0, z: 0, heading: 0 }
   private now = 0
   /** When the street last filled up from empty. */
   private opened = 0
 
-  constructor(scene: Scene, { roads }: SceneData, private readonly collision: Collision, private readonly rise: (x: number, z: number) => number = () => 0, seed = 4) {
+  constructor(scene: Scene, data: Pick<SceneData, 'roads' | 'lanes' | 'raised' | 'banned' | 'lights'>, private readonly collision: Collision, private readonly rise: (x: number, z: number, near: number) => number = () => 0, seed = 4) {
     this.random = random(seed)
-    this.edges = roads.map(([a, b, oneway, rank, width, ...flat]) => {
+    this.lights = new Lights(data)
+    this.banned = new Set(data.banned.map(String))
+    const heights = new Map(data.raised.map(([road, ...cm]) => [road, Float32Array.from(cm, (v) => v / 100)]))
+    this.edges = data.roads.map(([a, b, oneway, rank, width, ...flat], index) => {
       const pts = Float32Array.from(flat, (v) => v / 10), at = new Float32Array(pts.length / 2)
       for (let i = 1; i < at.length; i++) at[i] = at[i - 1] + Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1])
-      return { a, b, oneway: !!oneway, ring: oneway === 2, rank, half: width / 20, pts, at, length: at.at(-1)!, inset: [0, 0], left: width / 20, right: width / 20 }
+      return { index, lanes: [data.lanes[index * 2], data.lanes[index * 2 + 1]], y: heights.get(index) ?? null, a, b, oneway: !!oneway, ring: oneway === 2, rank, half: width / 20, pts, at, length: at.at(-1)!, inset: [0, 0], left: width / 20, right: width / 20 }
     })
     const leave = (node: number, way: Way) => { const list = this.exits.get(node); if (list) list.push(way); else this.exits.set(node, [way]) }
     for (const edge of this.edges) {
       leave(edge.a, { edge, forward: true })
       leave(edge.b, { edge, forward: false })
     }
+    data.lights.forEach(([, ...stops], set) => {
+      for (let i = 0; i < stops.length; i += 4) {
+        const [road, end, dm, phase] = stops.slice(i, i + 4), key = `${road}:${end}`, { pts, at: run, length } = this.edges[road], way = end ? 1 : -1
+        let k = 1
+        while (k < run.length - 1 && run[k] < dm / 10) k++
+        const [ax, az, bx, bz] = pts.subarray(k * 2 - 2, k * 2 + 2), l = run[k] - run[k - 1], dx = (bx - ax) / l, dz = (bz - az) / l, t = dm / 10 - run[k - 1]
+        this.lines.set(key, [...(this.lines.get(key) ?? []), { at: end ? dm / 10 : length - dm / 10, set, phase, x: ax + dx * t, z: az + dz * t, dx: dx * way, dz: dz * way }])
+      }
+    })
     const measure = () => { for (const edge of this.edges) edge.inset = [this.stopLine(edge, true), this.stopLine(edge, false)] }
     measure()
     this.trim()
@@ -121,10 +150,10 @@ export class Traffic {
 
   /** Where everybody is right now. */
   get positions() {
-    return this.cars.flatMap(({ live, x, z, heading, speed, kind, index }, id) => {
+    return this.cars.flatMap(({ live, x, y, z, heading, speed, kind, index }, id) => {
       if (!live) return []
       const k = this.fleet.indexOf(kind)
-      return [{ id, x, z, heading, speed, kind: names[k], color: kind.colors[(index * 3 + k) % kind.colors.length], long: kind.long, wide: kind.wide }]
+      return [{ id, x, y, z, heading, speed, kind: names[k], color: kind.colors[(index * 3 + k) % kind.colors.length], long: kind.long, wide: kind.wide }]
     })
   }
 
@@ -136,7 +165,7 @@ export class Traffic {
   update(dt: number, player: Player, camera: PerspectiveCamera) {
     this.frustum.setFromProjectionMatrix(this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     const step = Math.min(dt, 0.1)
-    this.now += step
+    this.lights.now = this.now += step
     for (const car of this.cars) {
       if (car.live && Math.hypot(car.x - player.x, car.z - player.z) > GONE) this.retire(car)
       if (!car.live) this.spawn(car, player)
@@ -162,11 +191,11 @@ export class Traffic {
     for (const parts of this.meshes) for (const mesh of parts) mesh.count = 0
     for (const [id, car] of this.cars.entries()) {
       if (!car.live) continue
-      const { kind, x, z } = car
+      const { kind, x, y, z } = car
       const distance = Math.hypot(x - camera.position.x, z - camera.position.z)
-      this.sphere.center.set(x, this.rise(x, z) + 1, z)
+      this.sphere.center.set(x, this.rise(x, z, y) + 1, z)
       if (!this.detailed.has(id) && (distance < 60 || this.frustum.intersectsSphere(this.sphere))) {
-        const dx = Math.sin(car.heading) * kind.long * 0.6, dz = -Math.cos(car.heading) * kind.long * 0.6, front = this.rise(x + dx, z + dz), back = this.rise(x - dx, z - dz)
+        const dx = Math.sin(car.heading) * kind.long * 0.6, dz = -Math.cos(car.heading) * kind.long * 0.6, front = this.rise(x + dx, z + dz, y), back = this.rise(x - dx, z - dz, y)
         place(matrix, 0, x, (front + back) / 2, z, car.heading, 1, 1, Math.atan2(front - back, kind.long * 1.2))
         const parts = this.meshes[this.fleet.indexOf(kind)]
         const body = parts[distance < 35 ? 0 : 1]
@@ -177,7 +206,7 @@ export class Traffic {
           instances.set(matrix, mesh.count++ * 16)
         }
       }
-      if (Math.hypot(x - player.x, z - player.z) > 14) continue
+      if (Math.hypot(x - player.x, z - player.z) > 14 || Math.abs(y - (player.y ?? 0)) > APART) continue
       const n = Math.max(2, Math.round(kind.long / kind.wide)), reach = kind.long - kind.wide
       for (let i = 0; i < n; i++) { const u = ((i / (n - 1)) * 2 - 1) * reach; circles.push(x + Math.sin(car.heading) * u, z - Math.cos(car.heading) * u, kind.wide) }
     }
@@ -199,7 +228,8 @@ export class Traffic {
   }
   /** Traffic can come out of this way's far end: false for a one-way street leading off. */
   private feeds({ edge, forward }: Way) { return !edge.oneway || !forward }
-  private lanes({ edge, forward }: Way) { return edge.ring ? 1 : Math.max(1, Math.floor((edge.oneway ? edge.left + edge.right : forward ? edge.left : edge.right) / LANE)) }
+  /** The marked lanes, as far as there is room for them. */
+  private lanes({ edge, forward }: Way) { return Math.max(1, Math.min(edge.lanes[forward ? 0 : 1], Math.floor((edge.oneway ? edge.left + edge.right : forward ? edge.left : edge.right) / LANE))) }
   /** Paths may cross here. A single lane that splits, like the exit of a roundabout, needs nobody to wait. */
   private isJunction(node: number) {
     const ways = this.exits.get(node)!, feeds = ways.filter((w) => this.feeds(w)), lanes = Math.max(...feeds.map((w) => this.lanes({ edge: w.edge, forward: !w.forward })))
@@ -231,7 +261,7 @@ export class Traffic {
     })
     this.edges.forEach((edge, i) => this.edges.forEach((other, k) => {
       const reach = edge.half + other.half
-      if (i === k || Math.abs(edge.pts[0] - other.pts[0]) > edge.length + other.length + reach || Math.abs(edge.pts[1] - other.pts[1]) > edge.length + other.length + reach) return
+      if (i === k || !edge.y !== !other.y || Math.abs(edge.pts[0] - other.pts[0]) > edge.length + other.length + reach || Math.abs(edge.pts[1] - other.pts[1]) > edge.length + other.length + reach) return
       for (const [x, z, dx, dz] of samples[i]) for (const [ox, oz, ex, ez] of samples[k]) {
         const rx = ox - x, rz = oz - z
         if (Math.abs(rx * dx + rz * dz) > 2 || Math.abs(dx * ex + dz * ez) < 0.8) continue
@@ -254,10 +284,10 @@ export class Traffic {
     const [dx, dz] = this.bearing(way, false)
     return this.exits.get(way.forward ? way.edge.b : way.edge.a)!.filter((next) => {
       const [nx, nz] = this.bearing(next, true)
-      return next.edge !== way.edge && this.usable(kind, next) && nx * dx + nz * dz > (kind.wide > 1 ? -0.25 : -0.6)
+      return next.edge !== way.edge && !this.banned.has(`${way.edge.index},${next.edge.index}`) && this.usable(kind, next) && nx * dx + nz * dz > (kind.wide > 1 ? -0.25 : -0.6)
     })
   }
-  private key({ edge, forward }: Way) { return `${edge.a}:${edge.b}:${edge.length}:${forward}` }
+  private key({ edge, forward }: Way) { return `${edge.index}:${forward ? 1 : 0}` }
 
   private route(kind: Kind) {
     let ways = this.edges.flatMap((edge) => [{ edge, forward: true }, { edge, forward: false }]).filter((w) => this.usable(kind, w))
@@ -278,8 +308,10 @@ export class Traffic {
   }
 
   private offset(way: Way, lane: number, wide: number) {
-    const { edge, forward } = way, left = forward ? edge.left : edge.right, room = edge.oneway ? edge.left + edge.right : left, lanes = this.lanes(way), k = Math.min(lanes - 1, Math.floor(lane * lanes))
-    return Math.min((edge.oneway ? -edge.right : 0) + ((k + 0.5) * room) / lanes, left - wide - 0.25)
+    const { edge, forward } = way, left = forward ? edge.left : edge.right, lanes = this.lanes(way), k = Math.min(lanes - 1, Math.floor(lane * lanes))
+    if (edge.oneway) return Math.min(((k + 0.5) * (left + edge.right)) / lanes - edge.right, left - wide - 0.25)
+    const mine = edge.lanes[forward ? 0 : 1], share = (2 * edge.half * mine) / (edge.lanes[0] + edge.lanes[1]) // the side with more lanes has more of the road
+    return Math.min(edge.half - share + ((k + 0.5) * share) / lanes, left - wide - 0.25)
   }
 
   /** Points `offset` metres left of the centreline between two distances along a way, corners rounded. */
@@ -311,15 +343,37 @@ export class Traffic {
 
   // --- Paths -------------------------------------------------------------------------------------------------------
 
-  private append(car: Car, line: number[], limit: number, left: number, right: number) {
-    const { px, pz } = car
-    if (!px.length) { px.push(line[0]); pz.push(line[1]); car.top.push(limit); car.left.push(left); car.right.push(right) }
+  /** Carry the path on along a line, at the heights that `level` gives from its start (0) to its end (1). */
+  private append(car: Car, line: number[], limit: number, left: number, right: number, level: (t: number) => number) {
+    const { px, py, pz } = car, long = line.reduce((sum, _, i) => i > 1 && i % 2 === 0 ? sum + Math.hypot(line[i] - line[i - 2], line[i + 1] - line[i - 1]) : sum, 0) || 1, first = px.length
+    if (!px.length) { px.push(line[0]); py.push(level(0)); pz.push(line[1]); car.top.push(limit); car.left.push(left); car.right.push(right) }
     let x = px.at(-1)!, z = pz.at(-1)!
     for (let i = 0; i < line.length; i += 2) for (let d = Math.hypot(line[i] - x, line[i + 1] - z); d >= STEP; d -= STEP) {
       x += ((line[i] - x) / d) * STEP
       z += ((line[i + 1] - z) / d) * STEP
-      px.push(x); pz.push(z); car.top.push(limit); car.left.push(left); car.right.push(right)
+      px.push(x); py.push(level(Math.min(1, ((px.length - first) * STEP) / long))); pz.push(z); car.top.push(limit); car.left.push(left); car.right.push(right)
     }
+  }
+  /** Height of a way `s` metres along it. */
+  private level({ edge: { y, at, length }, forward }: Way, s: number) {
+    if (!y) return 0
+    const d = Math.min(length, Math.max(0, forward ? s : length - s))
+    let i = 1
+    while (i < at.length - 1 && at[i] < d) i++
+    return y[i - 1] + ((y[i] - y[i - 1]) * (d - at[i - 1])) / (at[i] - at[i - 1] || 1)
+  }
+  /** Note the traffic lights on the way just added, at the place where the path from index `from` on crosses their line. */
+  private watch(car: Car, way: Way, from: number, passed = -Infinity) {
+    const { kind, px, pz, first } = car, nose = (kind.long - kind.base / 2) / STEP
+    for (const { at, set, phase, x, z, dx, dz } of this.lines.get(this.key(way)) ?? []) {
+      if (at <= passed) continue
+      const past = (i: number) => (px[i] - x) * dx + (pz[i] - z) * dz
+      let i = from
+      while (i < px.length - 1 && (past(i) < 0 || Math.hypot(px[i] - x, pz[i] - z) > way.edge.half + 4)) i++
+      const over = first + i - nose - (i > from && past(i) > 0 ? past(i) / (past(i) - past(i - 1)) : 0)
+      car.stops.push({ at: Math.floor(over - 0.3 / STEP), over, set, phase })
+    }
+    car.stops.sort((a, b) => a.over - b.over)
   }
 
   /** Plan through the next node and along the way after it. */
@@ -338,7 +392,8 @@ export class Traffic {
       }
       return nx * dx + nz * dz + w.edge.rank * 0.3 + this.random() * 1.6 - queue * 0.5 - (w.edge === car.avoid ? 9 : 0) - (loop ? 25 : 0)
     }
-    const next = this.onward(kind, way).filter((w) => open.has(this.key(w))).map((w) => ({ w, s: score(w) })).reduce((a, b) => (b.s > a.s ? b : a)).w
+    const choices = this.onward(kind, way).filter((w) => open.has(this.key(w))), legal = choices.filter((w) => !this.banned.has(`${car.before?.index},${way.edge.index},${w.edge.index}`))
+    const next = (legal.length ? legal : choices).map((w) => ({ w, s: score(w) })).reduce((a, b) => (b.s > a.s ? b : a)).w
     const { edge } = next, node = next.forward ? edge.a : edge.b, off = this.offset(next, car.lane, kind.wide), i0 = edge.inset[next.forward ? 0 : 1], i1 = edge.inset[next.forward ? 1 : 0]
     const lane = this.lanePath(next, off, i0, edge.length - i1), before = px.length, limit = LIMIT[edge.rank] * kind.pace
 
@@ -348,9 +403,11 @@ export class Traffic {
       const t = i / 12, u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t
       curve.push(a * x0 + b * (x0 + dx * h) + c * (lane[0] - ex * h) + d * lane[0], a * z0 + b * (z0 + dz * h) + c * (lane[1] - ez * h) + d * lane[1])
     }
-    this.append(car, curve, Math.min(limit, LIMIT[way.edge.rank] * kind.pace), 1.4, 1.4)
+    const y0 = car.py.at(-1)!, y1 = this.level(next, i0)
+    this.append(car, curve, Math.min(limit, LIMIT[way.edge.rank] * kind.pace), 1.4, 1.4, (t) => y0 + (y1 - y0) * t)
     const after = px.length, spare = edge.half - kind.wide + 0.35
-    this.append(car, lane, limit, spare - off, spare + off)
+    this.append(car, lane, limit, spare - off, spare + off, (t) => this.level(next, i0 + (edge.length - i0 - i1) * t))
+    car.before = way.edge
     car.way = next
     car.avoid = null
 
@@ -358,6 +415,7 @@ export class Traffic {
       px[i] = (px[i - 1] + 2 * px[i] + px[i + 1]) / 4
       pz[i] = (pz[i - 1] + 2 * pz[i] + pz[i + 1]) / 4
     }
+    this.watch(car, next, before)
     for (let i = Math.max(2, before - 5); i < px.length - 2; i++) {
       const bend = Math.abs(turnBetween(Math.atan2(px[i + 2] - px[i], pz[i + 2] - pz[i]), Math.atan2(px[i] - px[i - 2], pz[i] - pz[i - 2])))
       car.top[i] = Math.min(car.top[i], Math.max(CREEP, Math.sqrt((GRIP * 2 * STEP) / (bend + 1e-3))))
@@ -372,8 +430,9 @@ export class Traffic {
   private replan(car: Car) {
     const next = car.crossings[0]
     if (!next || car.end > next.from) return
-    for (const list of [car.px, car.pz, car.top, car.left, car.right]) list.length = next.cut - car.first
-    Object.assign(car, { way: next.way, avoid: next.into.edge, crossings: [], claim: [], blocker: null }) // but keep the place in the queue
+    for (const list of tracks(car)) list.length = next.cut - car.first
+    car.stops = car.stops.filter((s) => s.at < next.cut)
+    Object.assign(car, { way: next.way, before: null, avoid: next.into.edge, crossings: [], claim: [], blocker: null }) // but keep the place in the queue
     this.plan(car)
   }
 
@@ -386,7 +445,7 @@ export class Traffic {
     }
     const spare = Math.floor(car.at) - car.first - 24
     if (spare < 40) return
-    for (const list of [car.px, car.pz, car.top, car.left, car.right]) list.splice(0, spare)
+    for (const list of tracks(car)) list.splice(0, spare)
     car.first += spare
   }
 
@@ -396,6 +455,7 @@ export class Traffic {
     const [fx, fz] = spot(s), [rx, rz] = spot(s - car.kind.base / STEP), p = this.p
     p.x = (fx + rx) / 2
     p.z = (fz + rz) / 2
+    p.y = car.py[Math.min(car.py.length - 1, Math.max(0, Math.round(s) - car.first))]
     p.heading = Math.atan2(fx - rx, rz - fz)
     return p
   }
@@ -414,7 +474,7 @@ export class Traffic {
   private reserve(car: Car, s: number, whole = false) {
     const list = whole ? car.body : car.held, spots = this.cover(car, s, whole), r = car.kind.wide + MARGIN
     for (let i = 0; i < spots.length; i += 2) {
-      const disc: Disc = { x: spots[i], z: spots[i + 1], r, car, pose: whole ? -1 : s, cell: this.cell(spots[i], spots[i + 1]) }
+      const disc: Disc = { x: spots[i], y: this.p.y, z: spots[i + 1], r, car, pose: whole ? -1 : s, cell: this.cell(spots[i], spots[i + 1]) }
       list.push(disc)
       const cell = this.cells.get(disc.cell)
       if (cell) cell.push(disc)
@@ -428,11 +488,11 @@ export class Traffic {
   }
   /** Somebody else's reservation in the way at a pose. */
   private taken(car: Car, s: number, whole = false): Car | null {
-    const spots = this.cover(car, s, whole), r = car.kind.wide + MARGIN, reach = r + 1.5
+    const spots = this.cover(car, s, whole), r = car.kind.wide + MARGIN, reach = r + 1.5, { y } = this.p
     for (let i = 0; i < spots.length; i += 2) {
       const x = spots[i], z = spots[i + 1]
       for (let cx = Math.floor((x - reach) / CELL); cx <= Math.floor((x + reach) / CELL); cx++) for (let cz = Math.floor((z - reach) / CELL); cz <= Math.floor((z + reach) / CELL); cz++)
-        for (const d of this.cells.get((cx + 4096) * 8192 + cz + 4096) ?? []) if (d.car !== car && (d.x - x) ** 2 + (d.z - z) ** 2 < (d.r + r) ** 2) return d.car
+        for (const d of this.cells.get((cx + 4096) * 8192 + cz + 4096) ?? []) if (d.car !== car && Math.abs(d.y - y) < APART && (d.x - x) ** 2 + (d.z - z) ** 2 < (d.r + r) ** 2) return d.car
     }
     return null
   }
@@ -442,7 +502,7 @@ export class Traffic {
   private take(car: Car, from: number, to: number, respect: number) {
     for (let s = from; s <= to; s++) { const other = this.taken(car, s); if (other) return other }
     for (const o of this.cars) {
-      if (!o.live || o === car || !o.claim.length || this.now - o.waiting < respect || this.turn(o) >= this.turn(car) || Math.hypot(o.x - car.x, o.z - car.z) > 90) continue
+      if (!o.live || o === car || !o.claim.length || this.now - o.waiting < respect || this.turn(o) >= this.turn(car) || Math.hypot(o.x - car.x, o.z - car.z) > 90 || Math.abs(o.y - car.y) > APART) continue
       // Whoever stands in the way of a claim, directly or down the line, has to be let out first.
       let behind: Car | null = o
       for (let n = 0; n < 8 && behind && behind !== car; n++) behind = behind.blocker
@@ -455,11 +515,35 @@ export class Traffic {
     return null
   }
 
+  /** The light is green, and stays so, or at least amber, until this vehicle is over the line. */
+  private go(car: Car, { at, set, phase }: Stop) {
+    const { colour, left } = this.lights.show(set, phase)
+    let speed = car.speed, wait = 0.8
+    for (let s = Math.ceil(car.at); s <= at; s++) wait += STEP / Math.max(1, speed = Math.min(car.top[s - car.first], Math.sqrt(speed ** 2 + 2 * PULL * STEP)))
+    return colour === GREEN && wait < left + WARN
+  }
+
+  /** The light changes while there is room to brake: give back everything beyond the line. */
+  private halt(car: Car) {
+    const light = car.stops[0]
+    if (!light || light.at >= car.end || this.lights.show(light.set, light.phase).colour === GREEN) return
+    const junction = car.crossings.find((c) => c.from >= car.at && c.from < light.at && light.at < c.to), at = junction?.from ?? light.at
+    if (((junction?.from ?? light.over) - car.at) * STEP < (car.speed * car.speed) / (2 * HARD)) return
+    while (car.held.length && car.held.at(-1)!.pose > at) this.free(car.held.pop()!)
+    car.end = at
+  }
+
   /** Reserve the braking distance ahead. `wall` is where the player stands in the way. */
   private advance(car: Car, wall: number) {
+    this.halt(car)
     const want = car.at + ((car.speed * car.speed) / (2 * BRAKE) + car.speed * 0.7 + 4) / STEP
     while (car.end < want) {
-      const next = car.end + 1, crossing = car.crossings.find((c) => next > c.from && next <= c.to)
+      const next = car.end + 1, crossing = car.crossings.find((c) => next > c.from && next <= c.to), light = car.stops.find((s) => s.over >= car.end)
+      // Wait at the line, or before the junction when there is no room to stop between it and the line.
+      if (light && (next > light.at || (crossing && light.at < crossing.to)) && !this.go(car, light)) {
+        Object.assign(car, { waiting: 0, claim: [], blocker: null, idle: 0 })
+        return
+      }
       if (crossing && (this.now < car.retry || wall < crossing.to)) return // with the player in there, leave the junction to others
       car.blocker = this.take(car, next, crossing ? crossing.to : next, crossing ? 0 : OVERDUE)
       if (!car.blocker) { car.waiting = 0; car.claim = []; continue }
@@ -491,12 +575,13 @@ export class Traffic {
       if (distance < SHY && !early && this.frustum.intersectsSphere(this.sphere)) continue
       const { edge } = way, lane = this.random(), off = this.offset(way, lane, kind.wide), spare = edge.half - kind.wide + 0.35, back = kind.base + STEP
       Object.assign(car, {
-        way, lane, first: 0, px: [], pz: [], top: [], left: [], right: [], crossings: [], idle: 0, retry: 0, waiting: 0, claim: [], blocker: null, behind: 0, passing: -1, fickle: 0, avoid: null,
+        way, lane, first: 0, px: [], py: [], pz: [], top: [], left: [], right: [], crossings: [], stops: [], before: null, idle: 0, retry: 0, waiting: 0, claim: [], blocker: null, behind: 0, passing: -1, fickle: 0, avoid: null,
         speed: 0, at: Math.ceil(back / STEP), end: Math.ceil(back / STEP),
       })
-      this.append(car, this.lanePath(way, off, s - back, edge.length - edge.inset[way.forward ? 1 : 0]), LIMIT[edge.rank] * kind.pace, spare - off, spare + off)
+      this.append(car, this.lanePath(way, off, s - back, edge.length - edge.inset[way.forward ? 1 : 0]), LIMIT[edge.rank] * kind.pace, spare - off, spare + off, (t) => this.level(way, s - back + (edge.length - edge.inset[way.forward ? 1 : 0] - s + back) * t))
+      this.watch(car, way, 0, s)
       this.plan(car)
-      if (car.crossings[0]?.from < car.at + 4 || this.taken(car, car.at, true) || this.take(car, car.at + 1, car.at + 4, 0)) continue
+      if (car.crossings[0]?.from < car.at + 4 || car.stops[0]?.at < car.at + 5 || this.taken(car, car.at, true) || this.take(car, car.at + 1, car.at + 4, 0)) continue
       this.reserve(car, car.at, true)
       car.live = true
       this.advance(car, Infinity)
@@ -513,7 +598,7 @@ export class Traffic {
 
   /** The last path point up to `to` where the vehicle is still clear of the player, or Infinity. */
   private playerAhead(car: Car, player: Player, to: number, tight: boolean) {
-    if (Math.hypot(player.x - car.x, player.z - car.z) > 60) return Infinity
+    if (Math.hypot(player.x - car.x, player.z - car.z) > 60 || Math.abs((player.y ?? 0) - car.y) > APART) return Infinity
     const { span,radius } = handling[player.kind ?? 'tuktuk']
     const dx = Math.sin(player.heading), dz = -Math.cos(player.heading), along = Math.cos(player.heading - car.heading), r = car.kind.wide + radius + (tight ? 0.1 : 0.2)
     const zone = [player.x + dx * span, player.z + dz * span, player.x - dx * span, player.z - dz * span]
@@ -596,13 +681,14 @@ export class Traffic {
     if (stop - car.at < 0.2) car.speed = 0
 
     const before = Math.floor(car.at)
-    car.at = Math.min(car.end, car.at + (car.speed * dt) / STEP)
+    car.at = Math.max(car.at, Math.min(car.end, car.at + (car.speed * dt) / STEP)) // what it had reserved may just have been taken back
     const reached = Math.floor(car.at)
     if (reached !== before) {
       while (car.held.length && car.held[0].pose <= reached) this.free(car.held.shift()!)
       for (const disc of car.body.splice(0)) this.free(disc)
       this.reserve(car, reached, true)
       while (car.crossings.length && car.crossings[0].to < reached) car.crossings.shift()
+      while (car.stops.length && car.stops[0].over < car.at) car.stops.shift()
     }
     Object.assign(car, this.pose(car, car.at))
 

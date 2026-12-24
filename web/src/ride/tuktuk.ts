@@ -20,8 +20,11 @@ function arch(z: number, edge: number, crown: number, half: number, bits = 9): P
   })
 }
 
-/** What is under a point: how far a bridge lifts the street, and how much higher the ground is than the street. */
-export interface Ground { rise(x: number, z: number): number; height(x: number, z: number): number }
+/**
+ * What is under a point: how far a bridge lifts the street, and how much higher the ground is than the street. `near` is
+ * how high the thing itself is: on a flyover it stands on the deck, below one on the street.
+ */
+export interface Ground { rise(x: number, z: number, near: number | undefined): number; height(x: number, z: number, near: number | undefined): number }
 
 /** How far forward the front panels stand, how far the nose stands out from them, and how wide they are, by height. */
 const COWL: [y: number, z: number, nose: number, wide: number][] = [
@@ -240,12 +243,12 @@ export function createTukTuk(color = '#cb241f', occupied = true, passenger = fal
       brake.value = 0
       for (const { spin } of [front, ...rear]) spin.rotation.x = 0
     },
-    pose(s: { x: number; z: number; heading: number; speed: number; steer: number; braking: boolean }, ground: Ground, dt: number) {
+    pose(s: { x: number; y?: number; z: number; heading: number; speed: number; steer: number; braking: boolean }, ground: Ground, dt: number) {
       const time = (ride.time += dt)
       const fx = Math.sin(s.heading), fz = -Math.cos(s.heading)
       const wheels = [[s.x + fx, s.z + fz], [s.x - fx * 0.82 + fz * 0.57, s.z - fz * 0.82 - fx * 0.57], [s.x - fx * 0.82 - fz * 0.57, s.z - fz * 0.82 + fx * 0.57]]
       // The street carries the whole vehicle, tilted on the way up a bridge; kerbs move the wheels and work the springs.
-      const [ahead, port, starboard] = wheels.map(([x, z]) => ground.rise(x, z)), [nose, left, right] = wheels.map(([x, z]) => ground.height(x, z))
+      const [ahead, port, starboard] = wheels.map(([x, z]) => ground.rise(x, z, s.y)), [nose, left, right] = wheels.map(([x, z]) => ground.height(x, z, s.y))
       root.position.set(s.x, ahead * 0.45 + (port + starboard) * 0.275, s.z)
       root.rotation.set(Math.atan2(ahead - (port + starboard) / 2, 1.82), -s.heading, Math.atan2(starboard - port, 1.14), 'YXZ')
       front.pivot.rotation.y = -s.steer

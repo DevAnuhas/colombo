@@ -13,6 +13,8 @@ const turnBetween = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.c
 export class Vehicle {
   x = 0
   z = 0
+  /** Height of the bridge or flyover it is on. */
+  y = 0
   heading = 0
   speed = 0
   steer = 0
@@ -26,10 +28,13 @@ export class Vehicle {
   private away: [number, number] = [0, 0]
   private swivel = 0
 
-  constructor(private readonly collision: Collision, private readonly bounds: { x0: number; z0: number; x1: number; z1: number }) {}
+  constructor(
+    private readonly collision: Collision, private readonly bounds: { x0: number; z0: number; x1: number; z1: number },
+    private readonly rise: (x: number, z: number, near: number) => number = () => 0,
+  ) {}
 
-  teleport(x: number, z: number, heading = this.heading) {
-    Object.assign(this, { x, z, heading, speed: 0, steer: 0, braking: false, lastHit: null, contact: 0, swivel: 0 })
+  teleport(x: number, z: number, heading = this.heading, y = 0) {
+    Object.assign(this, { x, z, heading, y: this.rise(x, z, y), speed: 0, steer: 0, braking: false, lastHit: null, contact: 0, swivel: 0 })
   }
 
   step(dt: number, input: Controls) {
@@ -59,6 +64,7 @@ export class Vehicle {
       if (this.contact <= 0) this.collisions++
     }
     this.contact = hit ? 0.3 : this.contact - dt
+    this.y = this.rise(this.x, this.z, this.y)
   }
 
   /** Which way to swivel to get past whatever is in the way: where the driver steers, else the shorter way round. */
@@ -81,7 +87,7 @@ export class Vehicle {
       const ends = [[this.x + fx, this.z + fz], [this.x - fx, this.z - fz]]
       let clean = true
       for (const end of ends) {
-        const h = this.collision.circle(end[0], end[1], this.spec.radius)
+        const h = this.collision.circle(end[0], end[1], this.spec.radius, this.y)
         if (!h || h.depth < SLACK) continue
         clean = false
         hit = true
@@ -94,7 +100,7 @@ export class Vehicle {
       const slices = Math.ceil(this.spec.span / this.spec.radius)
       for (let i = 1; i < slices; i++) {
         const t = 2 * i / slices - 1
-        const h = this.collision.circle(this.x + fx * t, this.z + fz * t, this.spec.radius)
+        const h = this.collision.circle(this.x + fx * t, this.z + fz * t, this.spec.radius, this.y)
         if (!h || h.depth < SLACK) continue
         clean = false
         hit = true
@@ -121,6 +127,6 @@ export class Vehicle {
 
   private overlap({ x, z, heading }: { x: number; z: number; heading: number }) {
     const fx = Math.sin(heading) * this.spec.span, fz = -Math.cos(heading) * this.spec.span
-    return Math.max(this.collision.circle(x + fx, z + fz, this.spec.radius)?.depth ?? 0, this.collision.circle(x - fx, z - fz, this.spec.radius)?.depth ?? 0)
+    return Math.max(this.collision.circle(x + fx, z + fz, this.spec.radius, this.y)?.depth ?? 0, this.collision.circle(x - fx, z - fz, this.spec.radius, this.y)?.depth ?? 0)
   }
 }

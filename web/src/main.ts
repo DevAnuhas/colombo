@@ -10,6 +10,8 @@ import { Collision, type Obstacle } from './ride/Collision'
 import { createInput } from './ride/input'
 import { furnish } from './street/props'
 import { loadScene } from './street/scene'
+import { buildFlyovers, Decks } from './street/flyovers'
+import { buildLights } from './street/lights'
 import { Traffic } from './street/Traffic'
 import { plantTrees } from './street/vegetation'
 import { EVERYTHING, TileStreamer } from './tiles/TileStreamer'
@@ -60,11 +62,16 @@ async function start() {
   dressCoast(scene, street)
   const plants = plantTrees(scene, street, collision)
   const scatters = [...plants.scatters, ...furnish(scene, street, collision)]
-  const traffic = new Traffic(scene, street, collision, (x, z) => fields.rise(x, z))
+  fields.decks = new Decks(street)
+  buildFlyovers(scene, street, fields.decks, collision)
+  const traffic = new Traffic(scene, street, collision, (x, z, near) => fields.rise(x, z, near))
+  const signals = buildLights(scene, street, collision, traffic.lights)
+  scatters.push(...signals.scatters)
 
   const game = new Sandbox(scene, street, manifest, traffic, fields, collision, assets)
   const paint = (seconds: number, dt: number, ready: boolean) => {
     for (const s of scatters) s.update(camera)
+    signals.update()
     plants.time.value = water.material.uniforms.time.value = seconds
     renderer.info.reset()
     graphics.draw(dt, ready, () => water.reflect(renderer, scene, camera, streamer.water))
@@ -195,7 +202,7 @@ async function start() {
       return game.air
     },
     get position() {
-      return { x: vehicle.x, y: fields.rise(vehicle.x, vehicle.z) + fields.height(vehicle.x, vehicle.z) + game.air, z: vehicle.z }
+      return { x: vehicle.x, y: vehicle.y + fields.height(vehicle.x, vehicle.z, vehicle.y) + game.air, z: vehicle.z }
     },
     get speed() {
       return vehicle.speed

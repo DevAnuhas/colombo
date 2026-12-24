@@ -176,7 +176,7 @@ function build(kind: Kind, color: string, registry: AssetRegistry, staffed: bool
       const x = Math.sin(s.heading),
         z = -Math.cos(s.heading),
         d = spec.base / 2
-      const height = (f: number) => ground.rise(s.x + f * x, s.z + f * z) + ground.height(s.x + f * x, s.z + f * z)
+      const height = (f: number) => ground.rise(s.x + f * x, s.z + f * z, s.y) + ground.height(s.x + f * x, s.z + f * z, s.y)
       const a = height(d),
         b = height(-d)
       root.position.set(s.x, (a + b) / 2, s.z)

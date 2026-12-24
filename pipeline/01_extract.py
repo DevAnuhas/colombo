@@ -1,6 +1,7 @@
 """Read clipped OSM + Overture, project to local metres, split into the layers later steps need."""
 
 import json
+import subprocess
 
 import pyarrow.parquet as pq
 import shapely
@@ -24,7 +25,7 @@ def overture(layer):
 
 forced = load_overrides()  # e.g. Galle Face Hotel is mapped as tourism=hotel with no building tag
 buildings, parts, roads, rails, crossings, areas, osm_water = [], [], [], [], [], [], []
-trees, tree_rows, bus_stops = [], [], []
+trees, tree_rows, bus_stops, road_nodes = [], [], [], []
 
 with open(DATA / "core.geojsonseq") as f:
     for line in f:
@@ -49,6 +50,10 @@ with open(DATA / "core.geojsonseq") as f:
             p = to_local(shape(feat["geometry"]))
             if EXTENT.contains(p):
                 (trees if tags.get("natural") == "tree" else bus_stops).append({"id": fid, "geom": p, "tags": tags})
+        elif kind == "Point" and tags.get("highway") in ("traffic_signals", "crossing"):
+            p = to_local(shape(feat["geometry"]))
+            if EXTENT.contains(p):
+                road_nodes.append({"id": fid, "geom": p, "tags": tags})
         elif kind == "LineString" and tags.get("natural") == "tree_row":
             tree_rows.append(to_local(shape(feat["geometry"])))
         elif kind == "LineString" and ("highway" in tags or "railway" in tags):
@@ -65,6 +70,24 @@ with open(DATA / "core.geojsonseq") as f:
                 crossings.append(rec)
             elif "highway" in tags:
                 roads.append(rec)
+
+# Turn restrictions are relations, which the export above leaves out. The filter adds the ways and nodes they refer to.
+restrictions, relations, at, chains = [], [], {}, {}
+opl = subprocess.run(["osmium", "tags-filter", "-f", "opl", str(DATA / "core.osm.pbf"), "r/type=restriction"], check=True, capture_output=True, text=True).stdout
+for line in opl.splitlines():
+    field = {f[0]: f[1:] for f in line.split(" ")[1:]}
+    ref = line.split(" ")[0]
+    if ref[0] == "n" and field.get("x"):
+        at[ref] = to_local(shapely.Point(float(field["x"]), float(field["y"]))).coords[0]
+    elif ref[0] == "w":
+        chains[ref] = field["N"].split(",") if field.get("N") else []
+    elif ref[0] == "r":
+        relations.append((dict(t.split("=") for t in field["T"].split(",")), [m.split("@") for m in field["M"].split(",")]))
+for tags, members in relations:
+    role = {r: m for m, r in members}
+    if role.keys() >= {"from", "via", "to"}:
+        via = [role["via"]] if role["via"][0] == "n" else [n.split("x")[0] for n in chains.get(role["via"], [])]
+        restrictions.append({"kind": tags["restriction"], "from": role["from"], "to": role["to"], "via": [at[n] for n in via if n in at]})
 
 ml, attrs = [], {}
 for row, geom in overture("building"):
@@ -101,7 +124,9 @@ save("layers", {
     "buildings": buildings, "parts": parts, "ml": ml, "roads": roads, "rails": rails, "crossings": crossings,
     "areas": areas, "ocean": ocean, "far": far, "lakes": lakes, "segments": segments,
     "trees": trees, "tree_rows": tree_rows, "bus_stops": bus_stops,
+    "road_nodes": road_nodes, "restrictions": restrictions,
 })
 print(f"extract: {len(buildings)} OSM buildings, {len(parts)} parts, {len(ml)} Overture ML footprints, "
       f"{len(roads)} road/path ways, {len(rails)} rail ways, lakes {lakes.area / 1e4:.1f} ha, "
-      f"{len(trees)} trees, {len(tree_rows)} tree rows, {len(bus_stops)} bus stops")
+      f"{len(trees)} trees, {len(tree_rows)} tree rows, {len(bus_stops)} bus stops, "
+      f"{len(road_nodes)} signal and crossing nodes, {len(restrictions)} turn restrictions")

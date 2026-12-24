@@ -48,7 +48,7 @@ pnpm dev
 | `pnpm verify [url]` | Headless drive against a running server, at desktop and phone size: streaming, traffic, collision, landmark streets and disabled fast travel, minimap, thumb controls, frame rate, console errors, screenshots in `tester/out/`. For real numbers point it at `pnpm build && pnpm preview`, not the dev server |
 | `pnpm verify:game [url]` | Playwright sandbox checks on desktop and mobile. Defaults to the production preview at port 4173. Includes both jobs, wanted stars, controls, FPS and four screenshots in `tester/out/` |
 | `pnpm record-trailer` | Films `?trailer=1` of a fresh build into `trailer.mp4`: 16 s, 1080p, under 20 MB, ready for X. Fails on any page error. Takes about two minutes and needs [ffmpeg](https://ffmpeg.org) |
-| `pnpm soak [traffic\|drives\|bridges]` | No browser: 150 minutes of traffic checked for overlaps and jams, 1,500 random drives checked for a wedged tuk-tuk, then every lane over a raised bridge checked for bumps and obstacles. Takes a few minutes |
+| `pnpm soak [traffic\|drives\|bridges] [seed]` | No browser: 150 minutes of traffic checked for overlaps, jams, red lights and one-way streets, 1,500 random drives checked for a wedged tuk-tuk, then every way over a raised bridge or flyover checked for bumps and obstacles. Takes a few minutes; run one traffic seed (4, 11 or 12) per terminal to save time |
 
 ### Change the map
 
@@ -70,8 +70,13 @@ works too: serve `web/dist`.
 Static files only: an offline pipeline bakes OpenStreetMap and Overture Maps into 144 binary tiles of 250 m, and a Three.js
 app streams them.
 
-- `pipeline/` runs in order: `fetch.sh`, `01_extract`, `02_merge_buildings`, `03_heights`, `05_roads_water`, `06_street_life`, `07_outskirts`, `08_tile`. Gaps in the numbers are later phases.
+- `pipeline/` runs in order: `fetch.sh`, `01_extract`, `02_streets`, `03_merge_buildings`, `04_heights`, `05_roads_water`, `06_street_life`, `07_outskirts`, `08_tile`.
 - Coordinates are metres from 6.9270, 79.8450: x east, y up, z south.
+- `02_streets.py` turns mapped ways into streets: one carriageway per street with rounded corners, traffic islands, roundabouts, lane markings, stop lines, crossings, lights and signs. One-way streets and banned turns come from OpenStreetMap, and traffic, police and job routes read the same graph.
+- What the map lacks was measured on satellite images and sits in `pipeline/overrides/`: `roads.csv` (kerbs and lanes), `roundabouts.csv`, `islands.csv`, `lights.csv` (junctions with lights the map does not have) and `flyovers.csv` (heights). A row in the wrong place stops the build with a message.
+- Buildings that reach into a carriageway are cut back to the pavement by `03_merge_buildings.py`.
+- The timing of the lights is an estimate and lives in `web/src/street/lights.ts`.
+- Flyovers are a second level above the flat city: `web/src/street/flyovers.ts` draws them and tells wheels, traffic and collision how high the deck is.
 - Only about 2% of buildings have a mapped height. The rest are stable guesses by neighbourhood; correct one by adding a row to `pipeline/overrides/heights.csv`.
 - Facade style, wall colour and roof are guessed by neighbourhood and building type; `pipeline/overrides/facades.csv` corrects single buildings.
 - Landmarks and named towers are modelled in code from photos, on their mapped outlines. `pipeline/overrides/heroes.json` lists them: `parts` names the outlines a model reads, `replaces` hides mapped buildings the model already covers. The models are in `web/src/world/landmarks/` (`towers.ts` holds the ordinary high-rises), wall patterns in `web/src/kit/looks.ts`. Seema Malaka and the Red Mosque are in `web/src/world/heroes.ts` and `redMosque.ts`. The app stops at startup if the list names a tower nothing draws.
@@ -92,3 +97,5 @@ app streams them.
 
 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL) and [Overture Maps Foundation](https://docs.overturemaps.org/attribution/),
 including Google Open Buildings (CC BY 4.0) and Microsoft ML Buildings (ODbL). The app must keep showing this credit.
+
+Satellite images were only looked at to check and measure streets. No image or traced outline is in the repo.

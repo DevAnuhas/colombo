@@ -2,6 +2,8 @@
 export { PerspectiveCamera, Scene } from 'three'
 export { Collision } from '../web/src/ride/Collision'
 export { Vehicle } from '../web/src/ride/Vehicle'
+export { buildFlyovers, Decks } from '../web/src/street/flyovers'
+export { buildLights } from '../web/src/street/lights'
 export { Traffic } from '../web/src/street/Traffic'
 export { furnish } from '../web/src/street/props'
 export { plantTrees } from '../web/src/street/vegetation'

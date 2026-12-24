@@ -90,7 +90,7 @@ export class Police {
       // First car follows. Reinforcements aim ahead and come in from opposite sides.
       const target = along(sighting, sighting.heading, i ? Math.max(4, sighting.speed * 0.65) : -2, i ? (i === 1 ? -2.3 : 2.3) : 0)
       if ((car.reroute -= dt) <= 0) {
-        car.path = clear ? [] : this.roads.route(car, sighting)
+        car.path = clear ? [] : this.roads.route(car, sighting, true)
         car.reroute = 0.8
       }
       while (car.path.length && distance(car.path[0], car) < 6) car.path.shift()
@@ -103,7 +103,7 @@ export class Police {
       car.speed += Math.max(-12 * dt, Math.min(6 * dt, desired - car.speed))
       const next = along(car, car.heading, car.speed * dt)
       if (distance(next, p) < 3.3 || this.patrols.some((o) => o !== car && distance(o, next) < 4)) car.speed = 0
-      else if (this.collision.circle(next.x, next.z, 1.04)) {
+      else if (this.collision.circle(next.x, next.z, 1.04, car.y)) {
         car.heading += 2.5 * dt
         car.speed *= 0.84
         car.reroute = 0

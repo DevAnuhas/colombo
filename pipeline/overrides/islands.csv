@@ -1,0 +1,36 @@
+x,z,do,metres,note
+156,-597,open,,Lotus Road: zebra runs across
+198,-581,open,,Chittampalam Gardiner junction
+103,-633,shrink,1,Lotus Road junction
+120,-619,shrink,1,Lotus Road junction
+92,-610,shrink,1,Lotus Road junction
+104,-604,shrink,0.8,Lotus Road junction
+190,-595,shrink,1,Chittampalam Gardiner junction
+192,-572,shrink,1,Chittampalam Gardiner junction
+209,-576,shrink,1,Chittampalam Gardiner junction
+221,-785,open,,York Street and Olcott Mawatha
+-274,-490,paint,,Lotus Roundabout east approach
+-307,-458,paint,,Lotus Roundabout south approach
+-305,-532,shrink,1.6,Lotus Roundabout north approach
+958,-889,open,,Olcott Mawatha
+1203,-818,open,,Saunders Place
+1189,-809,open,,Saunders Place
+1176,-807,shrink,0.8,Saunders Place
+1379,-613,paint,,Mihindu Mawatha
+1728,-582,paint,,Technical Junction
+1663,-564,thin,3,Technical Junction
+1787,-14,thin,3.5,Gamini Hall west approach
+2025,-116,paint,,Maradana
+1679,1316,open,,Park Street
+2134,1074,shrink,1.8,Lipton Circus to De Soysa Circus
+2132,1088,open,,Lipton Circus to De Soysa Circus
+2165,1052,shrink,2.5,Lipton Circus to De Soysa Circus
+2102,1059,open,,Lipton Circus
+2070,1048,paint,,Lipton Circus north west approach
+2062,1110,thin,3,Lipton Circus south west approach
+2197,1023,thin,2.5,De Soysa Circus north approach
+2224,1076,thin,2.5,De Soysa Circus east approach
+1015,-1371,shrink,2.3,Gas Works to Gabo's Lane
+1064,-1433,open,,Gabo's Lane
+478,-1151,shrink,1.5,Khan Clock Tower
+427,-1113,shrink,1,Khan Clock Tower

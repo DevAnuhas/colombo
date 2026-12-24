@@ -1,0 +1,35 @@
+junction,x,z,stops,crossing,phase,note
+Slave Island Police,517,-84,in,yes,,from the west
+Slave Island Police,519.5,-74,in,,,ring before the western way in
+Slave Island Police,510.5,-37,in,yes,,from the south-west
+Slave Island Police,534,-44.5,in,,,ring before the southern ways in
+Olcott Mawatha bus stands,1276.5,-710.5,both,yes,,
+Olcott Mawatha bus stands,1267,-700,both,yes,,
+Union Place at Slave Island,789,426,in,,0,on the way out to the west
+Union Place at Slave Island,789.2,428.9,in,,0,the same line across the southern carriageway
+Union Place at Slave Island,791,423.9,in,,0,the same line across the slip road
+Union Place at Slave Island,784.2,422.6,,yes,,
+Union Place at Slave Island,827,477,in,yes,1,from the south
+Union Place at Slave Island,834,475,,yes,,towards the south
+Union Place at Slave Island,853,462.5,in,yes,,from the east
+Union Place at Slave Island,819,431,in,,,from the north
+Galle Road,249.4,908,both,yes,,
+Galle Road,241.8,916.3,both,,,
+Galle Face Centre Road,-245.6,-248,both,yes,,
+Galle Face Centre Road,-238.7,-251,both,yes,,
+New Baladaksha Mawatha north,140.5,-140,both,yes,,
+New Baladaksha Mawatha south,148,92.5,both,yes,,
+Baladaksha flyover foot,208,11,in,yes,,from the north
+Baladaksha flyover foot,201,35,in,yes,,from the south
+York Street at Sir Baron Jayatilake Mawatha,0.5,-997.5,in,yes,,from the south
+York Street at Sir Baron Jayatilake Mawatha,14,-995,,yes,,towards the south
+York Street at Sir Baron Jayatilake Mawatha,39,-1020.5,,yes,,towards the east
+York Street at Sir Baron Jayatilake Mawatha,39,-1012,in,yes,,from the east
+Union Place at Hyde Park Corner,1760,874,in,yes,,from the north
+Union Place at Hyde Park Corner,1743,879,in,yes,,from the west
+Union Place at Hyde Park Corner,1740,886,,yes,,towards the west
+Union Place at Hyde Park Corner,1766,899,in,,,from the east
+Union Place at Dawson Street,1797,904,,yes,,from the west: OSM has the lights but not the crossing
+Main Street at the Khan clock tower,498.8,-1178.1,both,yes,,
+Galle Face Centre Road at the Lotus roundabout,-308,-436,both,yes,,
+Galle Face Centre Road at the Lotus roundabout,-297,-440,both,yes,,

@@ -121,6 +121,7 @@ const fps = (await page.evaluate(() => window.frameCount)) / ((Date.now() - bega
 check(fps >= FLOOR, `${fps.toFixed(0)} fps while driving (display rate), ${state.drawCalls} draw calls, ${(state.triangles / 1e3).toFixed(0)} k triangles in all passes`)
 check(state.collisions === 0, `${state.collisions} collisions on the way${state.collisions ? `, last with ${state.lastHit}` : ''}`)
 
+check(await page.locator('.heat').getAttribute('aria-label') === '0 wanted stars', 'driving down the road is not a crime')
 check(lost === 0, `the minimap arrow matched position and heading in ${Math.ceil(looks / 10) - lost} of ${Math.ceil(looks / 10)} looks along the way`)
 check(await page.locator('.hint').isHidden(), 'the hint is gone once driving')
 await tour(async () => { await page.keyboard.down('KeyW'); await page.waitForTimeout(1200); await page.keyboard.up('KeyW') })

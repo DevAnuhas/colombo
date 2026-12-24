@@ -1,240 +1,239 @@
-import { Color, Vector3, Mesh, InstancedMesh, Matrix4, type Scene } from 'three'
-import { contactShade, Model, modelMaterial, rounded } from '../world/model'
-import type { AssetRegistry } from './AssetRegistry'
+import {
+  BoxGeometry, Color, DataTexture, DynamicDrawUsage, FloatType, Frustum, InstancedBufferAttribute, InstancedMesh, MathUtils, Matrix4, MeshDepthMaterial, MeshStandardMaterial, NearestFilter,
+  RGBAFormat, Sphere, Vector3, type BufferGeometry, type Material, type PerspectiveCamera, type Scene, type WebGLProgramParametersWithUniforms,
+} from 'three'
+import type { Kind } from '../game/Handling'
+import { contactShade } from '../world/model'
+import type { Crowd } from './models'
+import { driving, riding, sit, type Helm } from './seating'
+import { Skeleton, type Clip } from './Skeleton'
+import { looks, persona, type Look, type Persona, type Role } from './wardrobe'
 
-const skin = { color: '#995431' },
-  hair = { color: '#1d1516' },
-  cloth = { color: '#ffffff', paint: true },
-  denim = { color: '#253249' }
-const palette = ['#117c82', '#e1a83e', '#be374e', '#eae6dc', '#477abc', '#8566a3', '#234959', '#dc7341']
-const shadowSize = new Vector3(0.39, 1, 0.32)
-const transform = new Matrix4(),
-  pose = new Matrix4(),
-  joint = new Matrix4(),
-  base = new Matrix4()
+const NEAR = 15 // metres from the camera, through a normal lens; beyond, a tenth of the triangles does
+const MOST = 224 // people at once
+const BONES = 22, WIDE = BONES * 3 + 3 // texels of a row: three for each bone, then the two dyes and the skin
 
-function anatomy(coarse: boolean) {
-  // Local origin at each joint. Forearms and lower legs hinge independently.
-  const torso = new Model(coarse)
-  const shirt = [
-    [-0.035, 0.374, 0.254],
-    [0.018, 0.38, 0.26],
-    [0.15, 0.342, 0.242],
-    [0.32, 0.392, 0.28],
-    [0.435, 0.438, 0.244],
-    [0.49, 0.411, 0.218],
-    [0.549, 0.155, 0.133],
-  ]
-  torso.loft(
-    shirt.map(([y, w, d]) => rounded(w, -d / 2, d / 2, 0, 0.095, 4).map(([x, k]) => [x, y, -k] as [number, number, number])),
-    cloth,
-  )
-  torso.ball(0.18, [0, 0, 0], denim, [1, 0.68, 0.74])
-  torso.cylinder(0.072, 0.084, 0.14, [0, 0.58, 0], skin)
-  torso.ball(0.135, [0, 0.72, -0.013], skin, [0.88, 1.21, 0.98], 16)
-  torso.ball(0.14, [0, 0.78, 0.015], hair, [0.93, 0.99, 1.02], 16)
-  torso.ball(0.09, [0, 0.68, 0.069], hair, [1.26, 1.09, 0.74])
-  if (!coarse)
-    for (let i = 0; i < 13; i++) {
-      const a = (2 * Math.PI * i) / 13
-      torso.ball(0.056, [Math.cos(a) * 0.084, 0.856 + 0.008 * Math.sin(3 * a), Math.sin(a) * 0.091], hair, [0.77, 0.95, 0.92], 7)
-    }
-  if (!coarse) {
-    torso.ball(0.03, [0, 0.689, -0.139], skin, [0.65, 1, 0.76])
-    torso.cylinder(0.1, 0.11, 0.035, [0, 0.546, 0], { color: '#ede4ce' })
-    for (const s of [-1, 1]) {
-      torso.ball(0.03, [s * 0.116, 0.698, 0], skin, [0.61, 1.38, 0.93])
-      torso.ball(0.012, [s * 0.046, 0.72, -0.134], hair)
-      torso.box([0.039, 0.011, 0.016], [s * 0.045, 0.75, -0.126], hair)
-      torso.box([0.04, 0.025, 0.15], [s * 0.105, 0.015, 0.054], { color: '#27232a' })
-    }
+/** What puts a vertex where its bones are. The poses are one row of `poses` for each person. */
+const skinning = /* glsl */ `
+  vec4 boneX = vec4(0.0), boneY = vec4(0.0), boneZ = vec4(0.0);
+  float whole = 0.0;
+  for (int i = 0; i < 4; i++) {
+    float share = max(0.0, fract(_bones[i]) - 0.005);
+    ivec2 at = ivec2(int(_bones[i]) * 3, int(row));
+    boneX += share * texelFetch(poses, at, 0);
+    boneY += share * texelFetch(poses, at + ivec2(1, 0), 0);
+    boneZ += share * texelFetch(poses, at + ivec2(2, 0), 0);
+    whole += share;
   }
-  const arm = new Model(coarse)
-    .ball(0.09, [0, -0.084, 0], cloth, [1, 1.76, 1.02])
-    .cylinder(0.082, 0.081, 0.1, [0, -0.176, 0], cloth)
-    .cylinder(0.062, 0.053, 0.145, [0, -0.252, 0], skin)
-  const forearm = new Model(coarse).cylinder(0.055, 0.038, 0.26, [0, -0.11, 0], skin).ball(0.052, [0, -0.276, 0], skin, [0.8, 1.44, 1])
-  const thigh = new Model(coarse).cylinder(0.102, 0.074, 0.421, [0, -0.19, 0], denim).ball(0.08, [0, -0.395, 0], denim)
-  const calf = new Model(coarse)
-    .cylinder(0.076, 0.055, 0.396, [0, -0.19, 0], denim)
-    .ball(0.09, [0, -0.414, -0.05], { color: '#ebdfcc' }, [0.85, 0.71, 1.59])
-    .box([0.138, 0.032, 0.237], [0, -0.46, -0.05], { color: '#312f35' })
-  return [torso, arm, forearm, thigh, calf].map((m) => m.build())
+  vec4 rest = vec4(position, whole);
+  vec3 posed = vec3(dot(boneX.xyz, position) + boneX.w, dot(boneY.xyz, position) + boneY.w, dot(boneZ.xyz, position) + boneZ.w) / whole;`
+const inputs = '#include <common>\nuniform highp sampler2D poses;\nattribute vec4 _bones;\nattribute float row;'
+
+function bend(material: Material, poses: DataTexture, more?: (shader: WebGLProgramParametersWithUniforms) => void) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.poses = { value: poses }
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', inputs)
+    if (more) more(shader)
+    else shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `${skinning}\nvec3 transformed = posed;`)
+  }
+  material.customProgramCacheKey = () => `people${more ? '' : '-shadow'}`
+  return material
 }
 
-function daypack() {
-  const pack = new Model(),
-    fabric = { color: '#202b37' },
-    trim = { color: '#444951' },
-    leather = { color: '#a5683c' }
-  const pouch = (w: number, y: number, h: number, z: number, depth: number) =>
-    pack.loft(
-      [
-        rounded(w - 0.03, y, y + h, z, 0.048),
-        rounded(w, y, y + h, z + 0.035, 0.053),
-        rounded(w - 0.02, y + 0.018, y + h - 0.018, z + depth, 0.048),
-      ],
-      fabric,
-    )
-  pouch(0.332, 0.035, 0.439, 0.092, 0.156)
-  pouch(0.275, 0.048, 0.173, 0.22, 0.086)
-  for (const s of [-1, 1]) {
-    pack.tube(
-      [
-        [s * 0.15, 0.13, 0.147],
-        [s * 0.18, 0.34, 0.1],
-        [s * 0.133, 0.533, 0.026],
-        [s * 0.134, 0.478, -0.106],
-        [s * 0.154, 0.24, -0.106],
-        [s * 0.192, 0.16, 0],
-        [s * 0.136, 0.14, 0.137],
-      ],
-      0.025,
-      trim,
-      7,
-      20,
-    )
-    pack.box([0.029, 0.052, 0.012], [s * 0.108, 0.204, 0.308], leather)
-  }
-  pack.box([0.236, 0.009, 0.012], [0, 0.193, 0.304], trim)
-  pack.box([0.084, 0.04, 0.012], [0, 0.351, 0.252], leather)
-  pack.box([0.052, 0.006, 0.013], [0, 0.351, 0.253], fabric)
-  pack.tube(
-    [
-      [-0.047, 0.451, 0.147],
-      [-0.042, 0.496, 0.149],
-      [0.042, 0.496, 0.149],
-      [0.047, 0.451, 0.147],
-    ],
-    0.009,
-    fabric,
-  )
-  const mesh = new Mesh(pack.build(), modelMaterial())
-  mesh.matrixAutoUpdate = false
-  mesh.castShadow = mesh.receiveShadow = true
-  return mesh
+/** The picture's alpha says from a half to one how much of the dye shows. Vertices carry occlusion, which dye that is and roughness. */
+function fabric({ map, normalMap }: MeshStandardMaterial, poses: DataTexture) {
+  for (const texture of [map, normalMap]) if (texture) texture.anisotropy = 4
+  return bend(new MeshStandardMaterial({ map, normalMap }), poses, (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 _surface;\nvarying vec2 vSurface;\nvarying vec3 vDye;')
+      .replace('#include <beginnormal_vertex>', `${skinning}
+        vec3 objectNormal = vec3(dot(boneX.xyz, normal), dot(boneY.xyz, normal), dot(boneZ.xyz, normal));
+        int zone = int(_surface.y + 0.5);
+        vSurface = _surface.xz;
+        vDye = zone == 3 ? vec3(1.0) : texelFetch(poses, ivec2(${BONES * 3} + (zone == 0 ? 2 : zone - 1), int(row)), 0).rgb;`)
+      .replace('#include <begin_vertex>', 'vec3 transformed = posed;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vSurface;\nvarying vec3 vDye;')
+      .replace('#include <color_fragment>', 'diffuseColor = vec4(diffuseColor.rgb * mix(vec3(1.0), vDye, clamp(diffuseColor.a * 2.0 - 1.0, 0.0, 1.0)), 1.0);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vSurface.y;')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * (0.115 * night);')
+      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= vSurface.x;\nreflectedLight.indirectSpecular *= vSurface.x * vSurface.x;')
+  }) as MeshStandardMaterial
 }
 
-export interface Person {
-  x: number
-  z: number
-  heading: number
-  speed: number
-  stride: number
-}
-
-export class People {
-  private readonly near: InstancedMesh[]
-  private readonly far: InstancedMesh[]
-  private readonly batches: InstancedMesh[]
-  private readonly bag = daypack()
-  private readonly shade: InstancedMesh
-  private readonly rigs = new Map<number, NonNullable<ReturnType<AssetRegistry['human']>>>()
-  private readonly colors = palette.map((c) => new Color(c))
-  constructor(
-    private scene: Scene,
-    private assets: AssetRegistry,
-  ) {
-    const material = modelMaterial()
-    const parts = (coarse: boolean) =>
-      anatomy(coarse).map((g) => {
-        const part = new InstancedMesh(g, material, 160)
-        part.castShadow = part.receiveShadow = true
-        return part
-      })
-    this.near = parts(false)
-    this.far = parts(true)
-    scene.add(this.bag)
-    const patch = contactShade()
-    this.shade = new InstancedMesh(patch.geometry, patch.material, 80)
-    this.batches = [...this.near, ...this.far, this.shade]
-    for (const mesh of this.batches) {
-      mesh.frustumCulled = false
-      scene.add(mesh)
-    }
+class Batch {
+  private readonly rows: InstancedBufferAttribute
+  readonly mesh: InstancedMesh
+  constructor(scene: Scene, geometry: BufferGeometry, material: Material, shadow: Material) {
+    this.mesh = new InstancedMesh(geometry, material, MOST)
+    this.rows = new InstancedBufferAttribute(new Float32Array(MOST), 1)
+    geometry.setAttribute('row', this.rows)
+    this.mesh.instanceMatrix.setUsage(DynamicDrawUsage)
+    this.rows.setUsage(DynamicDrawUsage)
+    this.mesh.customDepthMaterial = shadow
+    this.mesh.castShadow = this.mesh.receiveShadow = true
+    this.mesh.frustumCulled = false
+    this.mesh.count = 0
+    scene.add(this.mesh)
   }
-  begin() {
-    this.bag.visible = false
-    for (const mesh of this.batches) mesh.count = 0
-    for (const rig of this.rigs.values()) rig.root.visible = false
-  }
-  draw(id: number, actor: Person, y: number, dt: number, close: boolean, air = 0) {
-    const { x, z, heading, speed, stride } = actor,
-      scale = id ? 0.91 + (id % 7) * 0.022 : 1.03
-    base.makeRotationY(-heading).setPosition(x, y + 0.02, z)
-    this.shade.setMatrixAt(this.shade.count++, transform.copy(base).scale(shadowSize))
-    const key = !id && this.assets.has('player') ? 'player' : id % 2 && this.assets.has('pedestrian-2') ? 'pedestrian-2' : 'pedestrian'
-    if (close && this.assets.has(key)) {
-      if (!this.rigs.has(id)) {
-        const rig = this.assets.human(key)!
-        this.rigs.set(id, rig)
-        this.scene.add(rig.root)
-      }
-      const rig = this.rigs.get(id)!
-      rig.root.visible = true
-      rig.root.position.set(x, y + air, z)
-      rig.root.rotation.y = -heading
-      rig.update(speed, dt)
-      return
-    }
-    const running = speed > 3,
-      swing = air ? 0.5 : Math.min(1, speed) * Math.sin(stride) * (running ? 0.88 : 0.46)
-    base
-      .makeRotationY(-heading)
-      .multiply(transform.makeScale(scale, scale, scale))
-      .setPosition(x, y + air + scale * (0.878 + Math.abs(swing) * 0.05), z)
-    const part = (i: number, m: Matrix4) => {
-      const mesh = (close ? this.near : this.far)[i]
-      if (i < 2) mesh.setColorAt(mesh.count, this.colors[id % this.colors.length])
-      mesh.setMatrixAt(mesh.count++, m)
-    }
-    part(
-      0,
-      pose
-        .copy(base)
-        .multiply(transform.makeRotationX(running ? -0.17 : -0.04))
-        .multiply(transform.makeRotationY(swing * 0.22)),
-    )
-    if (!id) {
-      this.bag.visible = true
-      this.bag.matrix.copy(pose)
-      this.bag.matrixWorldNeedsUpdate = true
-    }
-    for (const s of [-1, 1]) {
-      pose
-        .copy(base)
-        .multiply(transform.makeTranslation(s * 0.207, 0.447, running ? -0.07 : 0))
-        .multiply(transform.makeRotationZ(s * 0.106))
-        .multiply(transform.makeRotationX(-s * swing - 0.11))
-      part(1, pose)
-      part(
-        2,
-        joint
-          .copy(pose)
-          .multiply(transform.makeTranslation(0, -0.311, 0))
-          .multiply(transform.makeRotationX(running ? 1.24 : 0.31)),
-      )
-      pose
-        .copy(base)
-        .multiply(transform.makeTranslation(s * 0.098, 0, 0))
-        .multiply(transform.makeRotationX(s * swing + 0.066))
-      part(3, pose)
-      const bend = Math.max(0, s * Math.cos(stride)) * Math.min(speed, 3) * 0.4
-      part(
-        4,
-        joint
-          .copy(pose)
-          .multiply(transform.makeTranslation(0, -0.4, 0))
-          .multiply(transform.makeRotationX(-0.11 - bend)),
-      )
-    }
+  put(matrix: Matrix4, row: number) {
+    this.mesh.setMatrixAt(this.mesh.count, matrix)
+    this.rows.setX(this.mesh.count++, row)
   }
   finish() {
-    for (const mesh of this.batches) {
-      mesh.visible = mesh.count > 0
-      if (!mesh.visible) continue
-      mesh.instanceMatrix.needsUpdate = true
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    this.mesh.visible = this.mesh.count > 0
+    if (this.mesh.visible) this.mesh.instanceMatrix.needsUpdate = this.rows.needsUpdate = true
+  }
+}
+
+/** Somebody on foot. `air` is how high they jumped. */
+export interface Walker { x: number; y: number; z: number; heading: number; speed: number; air?: number }
+export interface Seat { matrix: Matrix4; helm: Helm }
+interface Life {
+  who: Persona
+  dyes: number[]
+  /** Rounds of the gait and of everything else, and how much each of them shows. */
+  round: number
+  clock: number
+  speed: number
+  walks: number
+  flies: number
+  glance: number
+  seen: boolean
+}
+
+/** Rounds of a gait a second: people take longer steps to go faster, but also more of them. */
+const cadence = (speed: number) => (speed < 1.2 ? 0.8 : speed < 2.2 ? 0.8 + 0.28 * (speed - 1.2) : Math.min(1.5, 1.08 + 0.13 * (speed - 2.2)))
+const place = new Matrix4(), scaled = new Matrix4(), held = new Matrix4(), carried = new Matrix4(), size = new Vector3(), color = new Color()
+
+/** Draws everybody there is: on the pavement, behind a wheel and on the back seat. */
+export class People {
+  private readonly body: Skeleton
+  private readonly rows = new Float32Array(MOST * WIDE * 4)
+  private readonly poses = new DataTexture(this.rows, WIDE, MOST, RGBAFormat, FloatType)
+  private readonly batches: Record<Look, { near: Batch; far: Batch }>
+  private readonly lives = new Map<number, Life>()
+  private readonly shade: InstancedMesh
+  private readonly phones = new InstancedMesh(new BoxGeometry(0.072, 0.009, 0.15).rotateY(0.6), new MeshStandardMaterial({ color: '#101114', roughness: 0.25 }), 32)
+  private readonly frustum = new Frustum()
+  private readonly sphere = new Sphere(new Vector3(), 1.3)
+  private camera!: PerspectiveCamera
+  private near = NEAR
+  private count = 0
+  constructor(scene: Scene, { motion, models }: Crowd) {
+    this.body = new Skeleton(motion)
+    if (motion.bones.length !== BONES) throw new Error('motion.json has other bones.')
+    this.poses.minFilter = this.poses.magFilter = NearestFilter
+    const shadow = bend(new MeshDepthMaterial(), this.poses)
+    this.batches = Object.fromEntries(Object.entries(models).map(([look, { near, far, skin }]) => {
+      const material = fabric(skin, this.poses)
+      return [look, { near: new Batch(scene, near, material, shadow), far: new Batch(scene, far, material, shadow) }]
+    })) as Record<Look, { near: Batch; far: Batch }>
+    const patch = contactShade()
+    this.shade = new InstancedMesh(patch.geometry, patch.material, MOST)
+    this.shade.frustumCulled = false
+    this.phones.frustumCulled = false
+    this.phones.castShadow = true
+    scene.add(this.shade, this.phones)
+  }
+
+  begin(camera: PerspectiveCamera) {
+    this.camera = camera
+    this.near = (NEAR * Math.tan(Math.PI / 6)) / Math.tan(MathUtils.degToRad(camera.fov / 2))
+    this.frustum.setFromProjectionMatrix(place.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    for (const { near, far } of Object.values(this.batches)) near.mesh.count = far.mesh.count = 0
+    for (const life of this.lives.values()) life.seen = false
+    this.count = this.shade.count = this.phones.count = 0
+  }
+
+  /** `id` tells people apart from frame to frame; who they are only depends on it and on their role. */
+  private life(id: number, role: Role | 'player' | 'officer') {
+    let life = this.lives.get(id)
+    if (!life) {
+      const who = persona(id, role), rgb = (dye: string) => [...color.set(dye).toArray(), 1]
+      life = { who, dyes: [...rgb(who.dyes[0]), ...rgb(who.dyes[1]), ...who.skin, 1], round: (id * 0.37) % 1, clock: Math.abs(id * 1.7) % 60, speed: 0, walks: 0, flies: 0, glance: 0, seen: true }
+      this.lives.set(id, life)
     }
+    life.seen = true
+    return life
+  }
+
+  /** How far this place is from the camera, or nothing if neither it nor its shadow is in the picture. */
+  private away(x: number, y: number, z: number) {
+    const { position } = this.camera, far = Math.hypot(x - position.x, y - position.y, z - position.z)
+    this.sphere.center.set(x, y, z)
+    return far < 30 || this.frustum.intersectsSphere(this.sphere) ? far : null
+  }
+
+  private put(life: Life, matrix: Matrix4, near: boolean) {
+    const offset = this.count * WIDE * 4
+    this.body.write(this.rows, offset)
+    this.rows.set(life.dyes, offset + BONES * 12)
+    scaled.copy(matrix).scale(size.setScalar(life.who.scale))
+    this.batches[life.who.look][near ? 'near' : 'far'].put(scaled, this.count++)
+  }
+
+  walk(id: number, role: Role | 'player', { x, y, z, heading, speed, air = 0 }: Walker, dt: number) {
+    const life = this.life(id, role), { who } = life, { tracks } = this.body, ease = Math.min(1, dt * 9)
+    life.speed += (speed - life.speed) * ease
+    life.walks += ((speed > 0.05 ? 1 : 0) - life.walks) * ease
+    life.flies += ((air > 0.04 ? 1 : 0) - life.flies) * Math.min(1, dt * 14)
+    life.clock += dt
+    // Between walking and running the stride grows, and the mix of both makes one of any length.
+    const pace = Math.max(0, life.speed) / who.scale, length = pace / cadence(pace)
+    const short = tracks[who.gait].speed * tracks[who.gait].seconds, long = tracks.jog.speed * tracks.jog.seconds
+    const runs = MathUtils.clamp((length - short) / (long - short), 0, 1)
+    life.round += (dt * pace) / (short + (long - short) * runs)
+    const away = this.away(x, y + 0.9, z)
+    if (away === null || this.count === MOST) return
+    const { body } = this, stands = 1 - life.walks, grounded = 1 - life.flies, pause = who.pause
+    body.begin(looks[who.look])
+    body.add(pause, life.clock / tracks[pause].seconds, stands * grounded)
+    body.add(who.gait, life.round, life.walks * (1 - runs) * grounded)
+    body.add('jog', life.round, life.walks * runs * grounded)
+    body.add('air', life.clock / tracks.air.seconds, life.flies)
+    body.settle()
+    const calls = pause === 'phone' && stands > 0.5
+    if (calls) body.listen()
+    place.makeRotationY(-heading).setPosition(x, y + air, z)
+    this.put(life, place, away < this.near)
+    if (calls && away < this.near && this.phones.count < 32)
+      this.phones.setMatrixAt(this.phones.count++, held.multiplyMatrices(scaled, body.carried('hand_r', 0.085, -0.036, -0.012, carried)))
+    place.scale(size.set(0.36, 1, 0.3))
+    place.elements[13] = y + 0.02
+    this.shade.setMatrixAt(this.shade.count++, place)
+  }
+
+  /** `helm` for whoever drives. `aside` moves them along a bench. Passengers without a word to say look out of the window. */
+  sit(id: number, role: Role | 'player' | 'officer', kind: Kind, seat: Seat, dt: number, drives: boolean, aside = 0) {
+    const life = this.life(id, role), { body } = this, { who } = life, { elements } = seat.matrix
+    life.clock += dt
+    const away = this.away(elements[12], elements[13] + 0.4, elements[14])
+    if (away === null || this.count === MOST) return
+    const spot = (drives ? driving : riding)[kind], clip: Clip = !drives && id % 3 === 0 ? 'chat' : spot.clip
+    const look = drives ? -seat.helm.angle * 0.3 : Math.sin(life.clock * 0.21 + id) * 0.5
+    life.glance += (MathUtils.clamp(look, -0.6, 0.6) - life.glance) * Math.min(1, dt * 3)
+    body.begin(looks[who.look])
+    body.add(clip, life.clock / body.tracks[clip].seconds, 1)
+    sit(body, spot, who.scale, aside, life.glance, drives ? seat.helm : undefined)
+    this.put(life, seat.matrix, away < this.near)
+  }
+
+  /** Forget what everybody was doing, so that the same scene looks the same again. */
+  rest() {
+    this.lives.clear()
+  }
+
+  finish() {
+    this.poses.needsUpdate = this.count > 0
+    for (const { near, far } of Object.values(this.batches)) {
+      near.finish()
+      far.finish()
+    }
+    for (const mesh of [this.shade, this.phones]) {
+      mesh.visible = mesh.count > 0
+      mesh.instanceMatrix.needsUpdate = true
+    }
+    for (const [id, life] of this.lives) if (!life.seen) this.lives.delete(id)
   }
 }

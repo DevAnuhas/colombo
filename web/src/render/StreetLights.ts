@@ -13,12 +13,12 @@ import {
   SpotLight,
   type Scene,
 } from 'three'
-import { handling, type Car } from '../game/Handling'
+import { handling, type Car, type Ground } from '../game/Handling'
 import { along, distance, type Point } from '../game/Roads'
 import { TURN, type SceneData } from '../street/scene'
-import type { Ground } from '../ride/tuktuk'
+import type { Garage } from './models'
 
-const beacon = [new Color('#ff1326'), new Color('#2860ff')]
+const beacon = [new Color('#2860ff'), new Color('#0b1c55')]
 const matrix = new Matrix4(),
   amber = new Color('#ffb268'),
   white = new Color('#ffe7bf'),
@@ -36,7 +36,7 @@ function glow(billboard: boolean) {
         vAt = uv*2.0-1.0;
         tint = instanceColor;
         vec4 p = modelViewMatrix * instanceMatrix * vec4(${billboard ? '0.0,0.0,0.0' : 'position'},1.0);
-        ${billboard ? 'p.xy += position.xy * length(instanceMatrix[0].xyz);' : ''}
+        ${billboard ? '// Half a metre nearer, or the nose of a car cuts into the glow of its own lamps.\n        p.xyz *= 1.0 - min(0.5, 0.5 / length(p.xyz));\n        p.xy += position.xy * length(instanceMatrix[0].xyz);' : ''}
         gl_Position = projectionMatrix * p;
       }`,
     fragmentShader: `
@@ -67,6 +67,7 @@ export class StreetLights {
     scene: Scene,
     { lamps }: SceneData,
     private ground: Ground,
+    private garage: Garage,
   ) {
     this.lamps = Array.from({ length: lamps.length / 4 }, (_, i) => {
       const [x, z, t, rise] = lamps.slice(i * 4, i * 4 + 4)
@@ -82,7 +83,7 @@ export class StreetLights {
     night: number,
     p: Point,
     car: Car | null,
-    traffic: (Point & { y?: number; heading: number; long: number })[],
+    traffic: (Point & Pick<Car, 'y' | 'heading' | 'kind'>)[],
     patrols: Car[],
     target: Point | undefined,
     race: boolean,
@@ -119,14 +120,14 @@ export class StreetLights {
           put(halos, l, l.y + 8.91, 1.9, 1.9, amber)
           put(pools, l, l.y + 0.16, 9, 9, amber)
         }
-      const moving = [...traffic, ...patrols.map((car) => ({ ...car, long: handling.police.span + handling.police.radius }))]
-      for (const other of moving)
+      for (const other of [...traffic, ...patrols])
         if (distance(other, p) < 110) {
-          const front = along(other, other.heading, other.long + 4.7)
+          const at = this.garage[other.kind].lamp
+          const front = along(other, other.heading, 4.7 - at.z)
           put(pools, front, this.ground.rise(front.x, front.z, other.y) + 0.05, 3.7, 7, white, other.heading)
-          for (const side of other.long < 1.5 ? [0] : [-0.6, 0.6]) {
-            const lamp = along(other, other.heading, other.long, side)
-            put(halos, lamp, this.ground.rise(lamp.x, lamp.z, other.y) + 0.79, 0.72, 1, white)
+          for (const side of at.x < 0.1 ? [0] : [-at.x, at.x]) {
+            const lamp = along(other, other.heading, 0.04 - at.z, side)
+            put(halos, lamp, this.ground.rise(lamp.x, lamp.z, other.y) + this.ground.height(other.x, other.z, other.y) + at.y, 0.72, 1, white)
           }
         }
       const flash = beacon[Math.floor(performance.now() / 125) % 2]

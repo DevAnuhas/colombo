@@ -90,7 +90,7 @@ if (!only || only === 'traffic') {
     ['Pettah, parked in the lane', 999, -1119, 0.14, 0], ['Red Mosque, facing one-way traffic', 706.3, -1319.1, 2.64, 0], ['Fort, parked', -213, -184, -0.28, 0], ['Beira Lake, parked on a junction', 828, 1157, 0.66, 0],
     ['Maradana, parked', 1700, 700, 0, 0], ['driving north from Galle Face', 74.8, 425.6, -0.35, 9], ['driving east through Slave Island', 300, 700, 1.4, 9],
   ]) {
-    const collision = new Collision(), traffic = new Traffic(new Scene(), scene, collision, undefined, seed), camera = new PerspectiveCamera(60, 16 / 9, 0.4, 9000), player = { x, z, heading, speed }
+    const collision = new Collision(), traffic = new Traffic(scene, collision, seed), camera = new PerspectiveCamera(60, 16 / 9, 0.4, 9000), player = { x, z, heading, speed }
     const stopped = new Map(), before = new Map()
     let mine = { overlaps: 0, closest: Infinity, longest: 0, strays: 0, samples: 0, slow: 0, live: 0, worst: '' }, spent = 0
     for (let f = 0; f < SECONDS * 60; f++) {

@@ -8,7 +8,8 @@ export function createHud(root: HTMLElement) {
     <div class="hint" role="status"></div>
     <div class="credit">
       © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>,
-      <a href="https://docs.overturemaps.org/attribution/">Overture Maps</a>, Google, Microsoft
+      <a href="https://docs.overturemaps.org/attribution/">Overture Maps</a>, Google, Microsoft,
+      <a href="./credits.html" target="_blank">models</a>
     </div>`
   const get = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!
   const speed = get('b'), hint = get('.hint'), map = get<HTMLCanvasElement>('.map')

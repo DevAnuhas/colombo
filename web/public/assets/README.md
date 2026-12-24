@@ -1,18 +1,22 @@
-# Drop-in models
+# Models and textures
 
-Copy a self-contained glTF 2.0 binary to one of the paths below. Restart `pnpm dev` or run `pnpm build` and redeploy. Vite inventories files at startup so missing models never generate HTTP requests. Check `window.sim.loadedGlbs` for successfully parsed paths. Keep models small, especially pedestrians and traffic. Each supplied file loads during startup.
+Everything in `vehicles/` and `people/` ships with the game and is generated: change the scripts in `pipeline/models/` and run
 
-| Folder | Exact filenames |
-| --- | --- |
-| `vehicles/` | `tuktuk.glb`, `ctb-bus.glb`, `sedan.glb`, `scooter.glb`, `police.glb` |
-| `npcs/` | `player.glb`, `pedestrian.glb`, `pedestrian-2.glb` |
-| `landmarks/` | `lotus-tower.glb`, `wtc.glb`, `one-galle-face.glb`, `red-mosque.glb`, `galle-face-hotel.glb`, `old-parliament.glb`, `fort-station.glb` |
+```sh
+pipeline/models/build.sh            # everything, or name what you changed: build.sh tuktuk saree
+```
 
-Use metres, Y up and +Z forward. Apply transforms and exclude cameras, lights, floors and unrelated props from the bounds. The loader centres the base, grounds the model and fits its overall vehicle length or character/landmark height. Draco and Meshopt compression are supported. Landmarks replace the model built in code and keep the mapped collision outlines. Use the complete complex for WTC and One Galle Face.
+It needs Blender 5, ImageMagick and `pnpm install`. `fetch.mjs` downloads the sources to `data/models/`, except Quaternius' Universal Base Characters, whose zip you unpack there yourself. Whoever made them is credited in [`credits.html`](../credits.html), which the game links to; keep that in step.
 
-- **Vehicles** should have separate wheels or centred wheel bones. Use names like `Wheel_FL`, `Wheel_FR`, `Wheel_RL`, `Wheel_RR` or `Wheel_Front` and `Wheel_Rear`. The axle runs along X. Name front lamp meshes or materials `Headlight` or `Headlamp`, and red light meshes or materials `Brake` or `TailLight`. Wheels fused into a single body cannot turn independently. Supply the scooter without a rider and police body without a lightbar.
-- **People** should have one skinned Mixamo-compatible skeleton and three embedded looping, in-place clips named `idle`, `walk` and `run`. Bake each clip against the same bind pose. Remove horizontal root motion. The game handles travel and jumping. A pedestrian can also stand in for the player.
-- **Fallbacks** use the built-in models for absent or unreadable files and distant traffic and crowds. Check redistribution rights before deploying models from a marketplace.
+- **Vehicles** (one script each, on top of `kit.py`) hold the meshes `body`, `glass`, `wheel`, `steer` and a coarse `far`, all on one atlas, and empties for the wheel hubs, the steering, a headlamp and the seats. They face -Z. Vertices carry ambient occlusion and what kind of lamp they are.
+- **People** (`people.py`) are Quaternius' two bodies in clothes cut by `dress.py` and painted by `tailor.py`: a `near` and a `far` mesh. The picture's alpha says where the game may dye the cloth.
+- **Motion** (`motion.mjs`) turns clips of Quaternius' Universal Animation Library into `web/src/render/motion.json`, which fits every body.
+
+## Drop-in landmarks
+
+Copy a self-contained glTF 2.0 binary to `landmarks/`, named `lotus-tower.glb`, `wtc.glb`, `one-galle-face.glb`, `red-mosque.glb`, `galle-face-hotel.glb`, `old-parliament.glb`, `fort-station.glb`. Restart `pnpm dev` or run `pnpm build` and redeploy. Vite inventories files at startup, so missing models never generate HTTP requests. Check `window.sim.loadedGlbs` for those in use.
+
+Use metres, Y up and +Z forward. Apply transforms and exclude cameras, lights, floors and unrelated props from the bounds. The loader centres the base, grounds the model and fits its height. Draco and Meshopt compression are supported. Landmarks replace the model built in code and keep the mapped collision outlines. Use the complete complex for WTC and One Galle Face. Check redistribution rights before deploying models from a marketplace.
 
 ## Texture credits
 

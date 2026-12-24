@@ -16,6 +16,7 @@ export class Jobs {
   objective = ''
   message = ''
   target?: Point
+  /** Waiting to be picked up. */
   passenger?: Point
   route: Point[] = []
   remaining = 0
@@ -29,6 +30,10 @@ export class Jobs {
     private roads: Roads,
     private crowd: Pedestrians,
   ) {}
+  /** Whether somebody rides along. */
+  get aboard() {
+    return this.active === 'hustle' && !this.passenger
+  }
   notice(s: string) {
     this.message = s
     this.markerTime = 3.5

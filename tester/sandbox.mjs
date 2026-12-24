@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
+import { handling } from '../web/src/game/Handling.ts'
 
 const url = process.argv[2] || 'http://localhost:4173/'
 const out = fileURLToPath(new URL('./out/', import.meta.url))
@@ -177,13 +178,23 @@ async function exercise(mobile) {
     const approach = async (patrol) => {
       await enter()
       await check(() => sim.mode === 'onfoot', 'exit before takeover')
-      const kind = await page.evaluate((patrol) => {
-        const from = sim.position
-        const gap = (c) => Math.hypot(c.x - from.x, c.z - from.z)
-        const c = (patrol ? [...sim.patrols] : sim.traffic).sort((a, b) => gap(a) - gap(b))[0]
-        sim.teleport(c.x + 2 * Math.cos(c.heading), c.z + 2 * Math.sin(c.heading), c.heading)
-        return c.kind
-      }, patrol)
+      const kind = await page.evaluate(
+        ({ patrol, handling }) => {
+          const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
+          const from = { ...sim.position }
+          const c = (patrol ? [...sim.patrols] : [...sim.traffic]).sort((a, b) => gap(a, from) - gap(b, from))[0]
+          // F takes whatever is closest, so stand right beside it, on the side with more room.
+          const others = [...sim.parked, ...sim.patrols, ...sim.traffic].filter((o) => gap(o, c) > 0.01)
+          const room = (at) => Math.min(...others.map((o) => gap(o, at) - handling[o.kind].radius))
+          const [side] = [1, -1]
+            .map((s) => s * (handling[c.kind].radius + 0.6))
+            .map((d) => ({ x: c.x + d * Math.cos(c.heading), z: c.z + d * Math.sin(c.heading) }))
+            .sort((a, b) => room(b) - room(a))
+          sim.teleport(side.x, side.z, c.heading)
+          return c.kind
+        },
+        { patrol, handling },
+      )
       await enter()
       await page.waitForFunction((k) => sim.vehicle === k, kind)
       console.log('pass takeover', kind)

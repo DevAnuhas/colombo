@@ -52,7 +52,7 @@ export class Sandbox {
     const { x0, z0, n } = manifest.grid,
       span = n * manifest.tileSize
     this.bounds = { x0: x0 + 6, z0: z0 + 6, x1: x0 + span - 6, z1: 2562 }
-    this.player = new Vehicle(collision, this.bounds)
+    this.player = new Vehicle(collision, this.bounds, (x, z, near) => fields.rise(x, z, near))
     this.roads = new Roads(data)
     this.police = new Police(this.roads, collision)
     this.crowd = new Pedestrians(this.roads, collision, fields)
@@ -68,8 +68,8 @@ export class Sandbox {
     return this.kind ? 'driving' : 'onfoot'
   }
   get car(): Car | null {
-    const { x, z, heading, speed, steer, braking } = this.player
-    return this.kind ? { kind: this.kind, color: this.color, x, z, heading, speed, steer, braking } : null
+    const { x, y, z, heading, speed, steer, braking } = this.player
+    return this.kind ? { kind: this.kind, color: this.color, x, y, z, heading, speed, steer, braking } : null
   }
   /** With a seed, the same traffic and people turn up every time. */
   teleport(x: number, z: number, heading?: number, seed?: number) {
@@ -100,12 +100,17 @@ export class Sandbox {
     if (!this.kind && !this.air) this.vy = 4.85
   }
 
+  /** On the same deck, or both on the ground. */
+  private level(c: { y?: number }) {
+    return Math.abs((c.y ?? 0) - this.player.y) < 2
+  }
   private close() {
     const p = this.player
     const candidates = [...this.parked, ...this.police.patrols, ...this.traffic.positions]
     let best: (typeof candidates)[number] | undefined,
       gap = 2.55
     for (const c of candidates) {
+      if (!this.level(c)) continue
       const spec = handling[c.kind],
         dx = p.x - c.x,
         dz = p.z - c.z
@@ -126,7 +131,7 @@ export class Sandbox {
       for (const end of [0, -p.spec.span, p.spec.span]) {
         for (const side of [-1, 1]) {
           const at = along(p, p.heading, end, side * (p.spec.radius + 0.92))
-          if (this.collision.circle(at.x, at.z, 0.36) || this.collision.clear(p.x, p.z, at.x, at.z) < 1) continue
+          if (this.collision.circle(at.x, at.z, 0.36, p.y) || this.collision.clear(p.x, p.z, at.x, at.z) < 1) continue
           exit = at
           break
         }
@@ -137,7 +142,7 @@ export class Sandbox {
       if (this.parked.length > 10) this.parked.shift()
       this.kind = null
       this.honk = 0
-      p.teleport(exit.x, exit.z)
+      p.teleport(exit.x, exit.z, p.heading, p.y)
       return
     }
     const c = this.close()
@@ -149,7 +154,7 @@ export class Sandbox {
     this.kind = c.kind
     this.color = c.color
     p.spec = handling[c.kind]
-    p.teleport(c.x, c.z, c.heading)
+    p.teleport(c.x, c.z, c.heading, c.y)
     this.air = this.vy = 0
     this.collision.movers = []
   }
@@ -160,7 +165,7 @@ export class Sandbox {
         impact = Math.abs(p.speed)
       p.step(dt, input)
       if (p.collisions > hits && p.lastHit === 'traffic' && impact > 3.1) this.police.report()
-      this.pavement = this.fields.height(p.x, p.z) > 0.08 && Math.abs(p.speed) > 2 ? this.pavement + dt : 0
+      this.pavement = this.fields.height(p.x, p.z, p.y) > 0.08 && Math.abs(p.speed) > 2 ? this.pavement + dt : 0
       if (this.pavement > 0.36) this.police.report()
     } else {
       const moving = input.steer || input.throttle,
@@ -170,13 +175,14 @@ export class Sandbox {
       this.stride += p.speed * dt * (input.sprint ? 2.2 : 3.8)
       const next = along(p, h, p.speed * dt)
       for (let i = 0; i < 3; i++) {
-        const hit = this.collision.circle(next.x, next.z, 0.315)
+        const hit = this.collision.circle(next.x, next.z, 0.315, p.y)
         if (!hit) break
         next.x += hit.nx * hit.depth
         next.z += hit.nz * hit.depth
       }
       p.x = Math.min(this.bounds.x1, Math.max(this.bounds.x0, next.x))
       p.z = Math.max(this.bounds.z0, next.z)
+      p.y = this.fields.rise(p.x, p.z, p.y)
       this.vy -= dt * 11.5
       this.air = Math.max(0, this.air + this.vy * dt)
       if (!this.air) this.vy = 0
@@ -232,11 +238,12 @@ export class Sandbox {
         n = Math.ceil(span / radius)
       for (let i = 0; i <= n; i++) {
         const q = along(c, c.heading, span * ((2 * i) / n - 1))
-        this.collision.movers.push(q.x, q.z, radius)
+        if (this.level(c)) this.collision.movers.push(q.x, q.z, radius)
       }
     }
     this.parked.forEach((c, i) => solid(c, -10 - i, false))
     police.update(dt, p)
+    for (const c of police.patrols) c.y = fields.rise(c.x, c.z, c.y)
     police.patrols.forEach((c, i) => solid(c, -30 - i, true))
     vehicles.finish()
     people.begin()
@@ -244,7 +251,7 @@ export class Sandbox {
       people.draw(
         0,
         { x: p.x, z: p.z, heading: p.heading, speed: p.speed, stride: this.stride },
-        fields.rise(p.x, p.z) + fields.height(p.x, p.z),
+        p.y + fields.height(p.x, p.z, p.y),
         dt,
         true,
         this.air,

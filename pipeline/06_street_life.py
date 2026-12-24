@@ -1,4 +1,4 @@
-"""Everything that stands or moves on the ground: trees, lamps, bus halts, bollards, rocks, the traffic graph.
+"""Everything that stands or moves on the ground: trees, lamps, bus halts, traffic lights, signs, bollards, rocks, the traffic graph.
 
 Writes data/work/scene.json, which 07_outskirts.py adds to. Positions are integers in decimetres, angles in 1/256 turns.
 """
@@ -11,23 +11,28 @@ import numpy as np
 import shapely
 from shapely.geometry import Point, box
 
-from common import EXTENT, RISE_UNITS, WORK, height_at, load, num, polygons, road_width, unit
+from common import EXTENT, RISE_UNITS, WORK, height_at, load, num, polygons, unit
+from controls import RANK, Graph
+from markings import lane_plan
 
 PALM, RAIN, BROAD, BUSH = 0, 1, 2, 3
 TRUNK_GAP = {PALM: 3.6, RAIN: 7.5, BROAD: 5.0, BUSH: 1.6}  # least distance to the next trunk
 CROWN = {PALM: 3.2, RAIN: 8.0, BROAD: 4.6, BUSH: 1.2}
 CLEAR_WAYS = {"trunk", "primary", "secondary", "tertiary"}
 
-layers, ground = load("layers"), load("ground")
+layers, ground, streets = load("layers"), load("ground"), load("streets")
 surface, footprints, deck, rise = (ground[k] for k in ("surface", "footprints", "deck", "rise"))
 union = shapely.union_all
-ways = [(r["id"], r["geom"], r["tags"], w) for r in layers["roads"] if (w := road_width(r["tags"]))]
+graph = Graph(streets)
+edges, lines = graph.edges, graph.lines
+ways = [(line, e["tags"], 2 * e["half"], e) for line, e in zip(lines, edges) if not e["up"]]
+flyover = streets["flyover"]
 
 # Only lamps follow the ground up to a bridge; everything else keeps to the level.
 j, i = np.nonzero(rise > 0.1 * RISE_UNITS)
 step = EXTENT.length / 4 / (len(rise) - 1)
 banks = union(shapely.box(EXTENT.bounds[0] + (i - 1) * step, EXTENT.bounds[1] + (j - 1) * step, EXTENT.bounds[0] + (i + 1) * step, EXTENT.bounds[1] + (j + 1) * step))
-blocked = union([surface["road"].buffer(0.7), surface["rail"].buffer(1.2), surface["water"].buffer(0.6), footprints.buffer(0.9), deck, banks])
+blocked = union([surface["road"].buffer(0.7), surface["rail"].buffer(1.2), surface["water"].buffer(0.6), footprints.buffer(0.9), deck, banks, flyover.buffer(2)])
 shapely.prepare([blocked, footprints, surface["road"], surface["water"]])
 walls = shapely.STRtree(shapely.get_parts(shapely.segmentize(footprints.boundary, 30)))
 
@@ -49,6 +54,80 @@ def along(line, spacing, start=0.0):
             yield (a.x + b.x) / 2, (a.y + b.y) / 2, (b.x - a.x) / l, (b.y - a.y) / l
 
 
+# --- Traffic lights and signs ----------------------------------------------------------------------------------------
+
+junctions = shapely.STRtree([Point(streets["pos"][p]) for p, arms in graph.at.items() if len(arms) >= 3])
+no_post = union([surface["road"].buffer(0.25), surface["rail"].buffer(0.8), surface["water"], footprints.buffer(0.35), flyover.buffer(0.6)])
+shapely.prepare(no_post)
+
+
+def beside(i, d, forward, right=False, gap=0.7, slide=(0, 1, 2, 3, 4.5, 6)):
+    """Where a post stands beside the traffic that passes `d` metres along an edge: behind the kerb on its left, or on the
+    right. Gives the spot and the width of carriageway in front of it, or nothing when all of the kerb there is taken."""
+    for back in slide:
+        at = min(max(d - back if forward else d + back, 0.5), lines[i].length - 0.5)
+        middle, t = graph.point(i, at)
+        t = t if forward else -t
+        out = np.array([t[1], -t[0]]) * (-1 if right else 1)
+        ray = shapely.LineString([middle, middle + out * (edges[i]["half"] + 7)]).intersection(surface["road"])
+        lane = [p for p in shapely.get_parts(ray) if p.distance(Point(middle)) < 0.1]
+        for more in (0, 0.5, 1) if lane else ():
+            x, z = middle + out * (lane[0].length + gap + more)
+            if not shapely.contains_xy(no_post, x, z) and shapely.contains_xy(EXTENT, x, z):
+                return x, z, lane[0].length + more, t
+    return None
+
+
+lights, poles = [], []  # stop lines per set of lights, and the poles that show them
+for k, s in enumerate(streets["signals"]):
+    here = [a for a in s["approaches"] if shapely.contains_xy(EXTENT, *a["xy"])]
+    lights.append((s["phases"], [(a["edge"], a["end"], a["at"], a["phase"]) for a in here]))
+    for a in here:
+        i, forward = a["edge"], a["end"] == 1
+        oneway, room = edges[i]["oneway"], edges[i]["half"] * (2 if edges[i]["oneway"] else 1)
+        first = beside(i, a["at"], forward)
+        # A long arm holds a second head over the outer lanes. Where there is a median, a pole on it does the same.
+        second = beside(i, a["at"], forward, right=True, slide=(0, 1, 2)) if oneway and room > 5.5 else None
+        for spot, arm in ((first, room > 6 and not second), (second, not first)):
+            if spot:
+                x, z, out, t = spot
+                poles.append((x, z, turn(heading(*t)), k, a["phase"], min(out + edges[i]["half"] * 0.45, 6.5) if arm else 0))
+
+ONE_WAY, NO_ENTRY = 0, 1
+signs, taken = [], defaultdict(list)
+tree = shapely.STRtree(lines)
+
+
+def divided(i):
+    """One half of a street whose other half runs beside it."""
+    middle, t = graph.point(i, lines[i].length / 2)
+    for j in tree.query(Point(middle).buffer(24), predicate="intersects"):
+        if j != i and edges[j]["oneway"] and not edges[j]["ring"] and graph.driven[j]:
+            p, u = graph.point(j, lines[j].project(Point(middle)))
+            if u @ t < -0.8 and abs((p - middle) @ t) < 6:
+                return True
+    return False
+
+
+for i, e in enumerate(edges):
+    if not e["oneway"] or e["ring"] or e["link"] or e["up"] or not graph.driven[i] or lines[i].length < 22 or divided(i):
+        continue
+    for end, sign in ((0, ONE_WAY), (1, NO_ENTRY)):
+        if len(graph.at[graph.node(i, end)]) < 3:
+            continue
+        d = streets["mouth"].get((i, end), 3) + 1.5
+        # Whoever would drive in the wrong way sees the plate from the far end, on both sides of the street.
+        for right in (False,) if sign == ONE_WAY else (False, True):
+            spot = beside(i, lines[i].length - d if end else d, end == 0, right=right)
+            if spot and all(math.dist(spot[:2], o) > 9 for o in taken[sign]):
+                taken[sign].append(spot[:2])
+                signs.append((spot[0], spot[1], turn(heading(*spot[3])), sign))
+
+# Nothing grows between a driver and the lights.
+sight = union([shapely.LineString([(x, z), (x - math.sin(r * math.tau / 256) * 34, z + math.cos(r * math.tau / 256) * 34)]).buffer(2.4) for x, z, r, *_ in poles])
+blocked = union([blocked, sight])
+shapely.prepare(blocked)
+
 # --- Trees ---------------------------------------------------------------------------------------------------------
 
 trees, cells = [], defaultdict(list)
@@ -67,6 +146,8 @@ def plant(x, z, species, origin, forced=False):
     size = 0.78 + 0.44 * unit(key, "size")
     # Crowns are pruned back from walls rather than growing through them.
     room = walls.query_nearest(Point(x, z), max_distance=12, return_distance=True)[1]
+    if not forced and len(room) and 1.1 < room[0] < 2.2:
+        return False  # a gap that a tuk-tuk gets into but not out of
     if species != PALM and len(room):
         size *= min(1.0, max(0.42, (room[0] + 1.6) / CROWN[species]))
     trees.append((x, z, species, size, unit(key, "turn")))
@@ -110,7 +191,9 @@ for inset, spacing in ((4.0, 10.5), (13.0, 19.0)):  # palms ring the Green and l
     for x, z, *_ in along(galle_face.buffer(-inset).boundary, spacing):
         j = f"{x:.0f},{z:.0f}"
         plant(x + (unit(j, "jx") - 0.5) * 4, z + (unit(j, "jz") - 0.5) * 4, PALM, "Galle Face")
-for tags, line, w in ((t, g, w) for _, g, t, w in ways if "Galle Face" in t.get("name", "") or t.get("name") == "Galle Road"):
+for line, tags, w, _ in ways:
+    if "Galle Face" not in tags.get("name", "") and tags.get("name") != "Galle Road":
+        continue
     for side in (-1, 1):
         for x, z, dx, dz in along(line, 12):
             if coastal(x, z):
@@ -123,8 +206,8 @@ for x, z, dx, dz in along(union(list(ground["shore"]["lake"].geoms)), 8.0):  # l
         if r < 0.85:
             plant(x + side * dz * inland, z - side * dx * inland, PALM if r < 0.34 else RAIN if r < 0.62 else BROAD, "Beira banks")
 
-for _, line, tags, w in ways:  # avenue trees: the rain-tree tunnels of Cinnamon Gardens, thinner downtown
-    if tags["highway"] not in CLEAR_WAYS:
+for line, _, w, e in ways:  # avenue trees: the rain-tree tunnels of Cinnamon Gardens, thinner downtown
+    if e["cls"] not in CLEAR_WAYS or e["link"]:
         continue
     for side in (-1, 1):
         for x, z, dx, dz in along(line, 15 if w > 8 else 17, start=(side + 1) * 3.5):
@@ -162,17 +245,11 @@ print(f"street life: {before - len(trees) + 1} plants cleared around Seema Malak
 
 # --- Street furniture ----------------------------------------------------------------------------------------------
 
-busy = Counter(tuple(np.round(p, 1)) for _, g, _, _ in ways for p in (g.coords[0], g.coords[-1]))
-junctions = shapely.STRtree([Point(p) for p, n in busy.items() if n >= 3])
-no_post = union([surface["road"].buffer(0.25), surface["rail"].buffer(0.8), surface["water"], footprints.buffer(0.35)])
-shapely.prepare(no_post)
-
 lamps, lamp_cells = [], defaultdict(list)
-for _, line, tags, w in ways:
-    if tags["highway"].removesuffix("_link") not in ("trunk", "primary", "secondary"):
+for line, _, w, e in ways:
+    if e["cls"] not in ("trunk", "primary", "secondary"):
         continue
-    oneway = tags.get("oneway") == "yes"
-    for side in ((1,) if oneway else (1, -1)):
+    for side in ((1,) if e["oneway"] else (1, -1)):
         for x, z, dx, dz in along(line, 29, start=0 if side == 1 else 14.5):
             px, pz = x + side * dz * (w / 2 + 0.55), z - side * dx * (w / 2 + 0.55)
             cell = int(px // 16), int(pz // 16)
@@ -180,9 +257,29 @@ for _, line, tags, w in ways:
             if near or shapely.contains_xy(no_post, px, pz) or len(junctions.query(Point(px, pz), predicate="dwithin", distance=5)):
                 continue
             lamp_cells[cell].append((px, pz))
-            lamps.append((px, pz, turn(heading(-side * dz, side * dx))))  # the arm reaches over the carriageway
+            lamps.append((px, pz, turn(heading(-side * dz, side * dx)), float(height_at(rise, px, pz))))  # the arm reaches over the carriageway
 
-main = [(g, w) for _, g, t, w in ways if t["highway"].removesuffix("_link") in CLEAR_WAYS | {"unclassified", "residential"}]
+# Flyovers: lamps on the parapet, and piers that keep clear of the streets and tracks below.
+piers, below = [], union([surface["road"], surface["rail"]]).buffer(0.9)
+shapely.prepare(below)
+for i, e in enumerate(edges):
+    if not e["up"]:
+        continue
+    at = shapely.line_locate_point(lines[i], shapely.points(e["line"]))
+    for d in np.arange(15, lines[i].length, 29):
+        p, t = graph.point(i, d)
+        x, z = p + np.array([t[1], -t[0]]) * (e["half"] + 0.42)
+        if (h := float(np.interp(d, at, e["heights"]))) > 0.8 and not any(o["up"] and o is not e and lines[k].distance(Point(x, z)) < o["half"] + 1 for k, o in enumerate(edges)):
+            lamps.append((x, z, turn(heading(-t[1], t[0])), h + 0.8))
+    for d in np.arange(4, lines[i].length, 21):
+        for slide in (0, 2, -2, 4, -4, 6, -6, 8, -8):
+            p, t = graph.point(i, d + slide)
+            h = float(np.interp(d + slide, at, e["heights"]))
+            if 0 < d + slide < lines[i].length and h > 3.2 and not shapely.contains_xy(below, *p) and all(math.dist(p, o[:2]) > 9 for o in piers):
+                piers.append((*p, turn(heading(*t)), h, e["half"]))
+                break
+
+main = [(g, w) for g, _, w, e in ways if e["cls"] in CLEAR_WAYS | {"unclassified", "residential"}]
 main_tree = shapely.STRtree([g for g, _ in main])
 stops = []
 for s in layers["bus_stops"]:
@@ -214,32 +311,14 @@ for x, z, dx, dz in along(union(list(ground["shore"]["seawall"].geoms)), 1.15):
 
 # --- Traffic -------------------------------------------------------------------------------------------------------
 
-DRIVEN = CLEAR_WAYS | {"residential", "unclassified", "trunk_link", "primary_link", "secondary_link", "tertiary_link"}
-nodes, edges = {}, []
-use = Counter(tuple(np.round(p, 1)) for _, g, t, _ in ways if t["highway"] in DRIVEN for p in g.coords)
-for _, line, tags, w in ways:
-    if tags["highway"] not in DRIVEN:
-        continue
-    pts = [tuple(np.round(p, 1)) for p in line.coords]
-    if tags.get("oneway") == "-1":
-        pts.reverse()
-    cut = [0] + [i for i in range(1, len(pts) - 1) if use[pts[i]] > 1] + [len(pts) - 1]
-    ring = tags.get("junction") in ("roundabout", "circular")
-    oneway = 2 if ring else int(tags.get("oneway") in ("yes", "-1"))
-    rank = 2 if tags["highway"].removesuffix("_link") in ("trunk", "primary") else 1 if tags["highway"].removesuffix("_link") in ("secondary", "tertiary") else 0
-    for i, j in zip(cut, cut[1:]):
-        piece = pts[i:j + 1]
-        length = sum(math.dist(p, q) for p, q in zip(piece, piece[1:]))
-        if length < 0.5 or not all(shapely.contains_xy(EXTENT, *p) for p in piece):
-            continue
-        a, b = (nodes.setdefault(p, len(nodes)) for p in (piece[0], piece[-1]))
-        edges.append((a, b, oneway, rank, w, piece))
+inside = [graph.driven[i] and all(shapely.contains_xy(EXTENT, *p) for p in e["line"]) for i, e in enumerate(edges)]
 # Keep the largest mutually reachable network, so nothing can drive into a corner it cannot leave.
 out, back = defaultdict(set), defaultdict(set)
-for a, b, oneway, *_ in edges:
-    out[a].add(b), back[b].add(a)
-    if not oneway:
-        out[b].add(a), back[a].add(b)
+for i, e in enumerate(edges):
+    if inside[i]:
+        out[e["a"]].add(e["b"]), back[e["b"]].add(e["a"])
+        if not e["oneway"]:
+            out[e["b"]].add(e["a"]), back[e["a"]].add(e["b"])
 
 
 def reach(start, links):
@@ -250,9 +329,22 @@ def reach(start, links):
     return seen
 
 
-hub = max(nodes.values(), key=lambda n: len(out[n]))
-core = max((reach(h, out) & reach(h, back) for h in [hub, *list(nodes.values())[::97]]), key=len)
-edges = [e for e in edges if e[0] in core and e[1] in core]
+hub = max(out, key=lambda n: len(out[n]))
+core = max((reach(h, out) & reach(h, back) for h in [hub, *list(out)[::97]]), key=len)
+roads, nodes = [], {}
+for i, e in enumerate(edges):
+    if not inside[i] or e["a"] not in core or e["b"] not in core:
+        continue
+    if e["up"]:  # near enough together for the ramps to be round
+        corner = [0, *(k for k in range(1, len(e["line"]) - 1) if lines[i].project(Point(e["line"][k])) // 4 > lines[i].project(Point(e["line"][k - 1])) // 4), len(e["line"]) - 1]
+        points, heights = e["line"][corner], e["heights"][corner]
+    else:
+        points, heights = np.asarray(lines[i].simplify(0.06).coords), None
+    name = [nodes.setdefault(n, len(nodes)) for n in (e["a"], e["b"])]
+    rank = 2 if RANK[e["cls"]] <= RANK["primary"] else 1 if RANK[e["cls"]] <= RANK["tertiary"] else 0
+    roads.append({"edge": i, "head": [*name, 2 if e["ring"] else int(e["oneway"]), rank], "width": 2 * e["half"], "points": points, "heights": heights,
+                  "lanes": (1, 0) if e["ring"] else lane_plan(e)})
+index = {r["edge"]: k for k, r in enumerate(roads)}
 
 # --- Minimap: areas only, a few hundred points in all. The roads on it are the traffic graph. ---------------------
 
@@ -273,16 +365,24 @@ dm = lambda v: int(round(v * 10))
 flat = lambda rows: [int(v) for row in rows for v in row]
 scene = {
     "trees": flat((dm(x), dm(z), s, round(k * 100), int(r * 256)) for x, z, s, k, r in trees),
-    "lamps": flat((dm(x), dm(z), r, round(float(height_at(rise, x, z)) * 100)) for x, z, r in lamps),
+    "lamps": flat((dm(x), dm(z), r, round(h * 100)) for x, z, r, h in lamps),
     "stops": flat((dm(x), dm(z), r, k) for x, z, r, k in stops),
     "bollards": flat((dm(x), dm(z)) for x, z in bollards),
     "rocks": flat((dm(x), dm(z), row, int(r * 255)) for x, z, row, r in rocks),
-    "roads": [[a, b, oneway, rank, dm(w), *flat((dm(x), dm(z)) for x, z in piece)] for a, b, oneway, rank, w, piece in edges],
+    "roads": [[*r["head"], dm(r["width"]), *flat((dm(x), dm(z)) for x, z in r["points"])] for r in roads],
+    "lanes": flat(r["lanes"] for r in roads),
+    "raised": [[k, *(round(h * 100) for h in r["heights"])] for k, r in enumerate(roads) if r["heights"] is not None],
+    "piers": flat((dm(x), dm(z), r, round(h * 100), dm(half)) for x, z, r, h, half in piers),
+    "banned": [[index[i] for i in run] for run in streets["banned"] if all(i in index for i in run)],
+    "lights": [[phases, *flat((index[i], end, dm(at), phase) for i, end, at, phase in stops if i in index)] for phases, stops in lights],
+    "poles": flat((dm(x), dm(z), r, k, phase, dm(arm)) for x, z, r, k, phase, arm in poles),
+    "signs": flat((dm(x), dm(z), r, kind) for x, z, r, kind in signs),
     "map": chart,
 }
 (WORK / "scene.json").write_text(json.dumps(scene, separators=(",", ":")))
 names = {PALM: "palm", RAIN: "rain tree", BROAD: "broadleaf", BUSH: "shrub"}
 print(f"street life: {len(trees)} plants from {dict(source)}; {dict(Counter(names[t[2]] for t in trees))}; {moved} mapped trees moved off roads, walls or water")
 print(f"street life: {len(lamps)} lamps, {len(stops)} bus halts ({sum(s[3] for s in stops)} with shelters), {len(bollards)} bollards, "
-      f"{len(rocks)} rocks, traffic graph {len(edges)} edges / {sum(math.dist(p, q) for e in edges for p, q in zip(e[5], e[5][1:])) / 1000:.1f} km, "
+      f"{len(rocks)} rocks, {len(poles)} poles for {len(lights)} sets of lights, {len(signs)} one-way and no-entry signs, {len(piers)} piers under flyovers, "
+      f"traffic graph {len(roads)} edges / {sum(lines[r['edge']].length for r in roads) / 1000:.1f} km ({sum(lines[r['edge']].length for r in roads if r['head'][2]) / 1000:.1f} km one-way), "
       f"scene.json {(WORK / 'scene.json').stat().st_size / 1e3:.0f} kB")

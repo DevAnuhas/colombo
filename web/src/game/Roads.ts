@@ -36,7 +36,7 @@ const coast = [
   [589, 2562],
 ]
 export const shoreRoad = coast.map(([x, z]) => ({ x, z }))
-export const coastalRoad = [283, -1, 0, 2, 120, ...coast.flat().map((n) => n * 10)]
+export const coastalRoad = [-1, -2, 0, 2, 120, ...coast.flat().map((n) => n * 10)]
 export const circuit = [
   [105, 484],
   [155, 622],
@@ -54,8 +54,17 @@ export const circuit = [
   [552, 2429],
 ].map(([x, z]) => ({ x, z }))
 
+/** `y` is the height of a flyover. A link leads to the next node over so many metres of a road. */
 interface Node extends Point {
-  links: Map<Node, number>
+  y: number
+  links: { to: Node; length: number; road: number; wrong: boolean }[]
+}
+/** One state per node and the road that led there, as a turn depends on where one comes from. */
+interface Step {
+  node: Node
+  road: number
+  cost: number
+  from: Step | null
 }
 export interface Segment {
   a: Point
@@ -69,16 +78,19 @@ export class Roads {
   readonly segments: Segment[] = []
   private readonly nodes: Node[] = []
   private readonly extension: Segment[] = []
-  constructor({ roads }: SceneData) {
+  private readonly banned: Set<string>
+  constructor({ roads, raised, banned }: Pick<SceneData, 'roads' | 'raised' | 'banned'>) {
+    this.banned = new Set(banned.map(String))
+    const heights = new Map(raised.map(([road, ...cm]) => [road, cm]))
     const junctions = new Map<number, Node>()
-    for (const road of [...roads, coastalRoad]) {
+    for (const [number, road] of [...roads, coastalRoad].entries()) {
       const [start, end, oneWay, , width, ...pts] = road
       let prev: Node | undefined
       for (let i = 0; i < pts.length; i += 2) {
         const id = i === 0 ? start : i === pts.length - 2 ? end : undefined
-        let node = id === undefined ? undefined : junctions.get(id)
+        let node = id === undefined ? undefined : id === -1 ? this.nearest(shoreRoad[0]) : junctions.get(id)
         if (!node) {
-          node = { x: pts[i] / 10, z: pts[i + 1] / 10, links: new Map() }
+          node = { x: pts[i] / 10, z: pts[i + 1] / 10, y: (heights.get(number)?.[i / 2] ?? 0) / 100, links: [] }
           this.nodes.push(node)
           if (id !== undefined) junctions.set(id, node)
         }
@@ -87,15 +99,15 @@ export class Roads {
             heading = bearing(prev, node)
           const line = { a: prev, b: node, heading, length, half: width / 20 }
           if (road === coastalRoad) this.extension.push(line)
-          if (length > 5) this.segments.push(line)
+          if (length > 5 && !heights.has(number)) this.segments.push(line) // on foot, and for police cars to come from
           // Add intermediate nodes so navigation can join a long boulevard mid-block.
           let last = prev
           for (let j = 1; j <= Math.ceil(length / 20); j++) {
             const k = Math.ceil(length / 20)
-            const next: Node = j === k ? node : { ...along(prev, heading, (j * length) / k), links: new Map() }
+            const next: Node = j === k ? node : { ...along(prev, heading, (j * length) / k), y: prev.y + ((node.y - prev.y) * j) / k, links: [] }
             if (next !== node) this.nodes.push(next)
-            last.links.set(next, length / k)
-            next.links.set(last, (length / k) * (oneWay ? 3 : 1))
+            last.links.push({ to: next, length: length / k, road: number, wrong: false })
+            next.links.push({ to: last, length: length / k, road: number, wrong: !!oneWay })
             last = next
           }
         }
@@ -123,11 +135,11 @@ export class Roads {
     else Object.assign(p, along(point, bearing(point, p), 6))
   }
 
-  nearest(p: Point) {
+  nearest(p: Point & { y?: number }) {
     let best = this.nodes[0],
       gap = Infinity
     for (const node of this.nodes) {
-      const d = (node.x - p.x) ** 2 + (node.z - p.z) ** 2
+      const d = (node.x - p.x) ** 2 + (node.z - p.z) ** 2 + ((node.y - (p.y ?? 0)) * 6) ** 2
       if (d < gap) {
         gap = d
         best = node
@@ -136,35 +148,68 @@ export class Roads {
     return best
   }
 
-  /** A* on the same junctions as traffic. Replan after moving, never per frame. */
-  route(p: Point, goal: Point): Point[] {
+  /**
+   * A* on the same streets as traffic. It never leads the wrong way down a one-way street or through a turn that is not
+   * allowed; only the police do that, when it is shorter. Replan after moving, never per frame.
+   */
+  route(p: Point & { y?: number }, goal: Point, lawless = false): Point[] {
     const start = this.nearest(p),
       end = this.nearest(goal)
-    const frontier = new Map([[start, 0]]),
-      cost = new Map([[start, 0]]),
-      parent = new Map<Node, Node>()
-    while (frontier.size) {
-      let here = start,
-        min = Infinity
-      for (const [node, f] of frontier)
-        if (f < min) {
-          min = f
-          here = node
-        }
-      if (here === end) {
+    const best = new Map<Node, Map<number, number>>()
+    const frontier = [{ step: { node: start, road: -1, cost: 0, from: null } as Step, f: distance(start, end) }]
+    while (frontier.length) {
+      const { step } = pop(frontier),
+        { node, road, cost } = step
+      if (node === end) {
         const path: Point[] = [goal]
-        for (let n: Node | undefined = end; n; n = parent.get(n)) path.push({ x: n.x, z: n.z })
+        for (let s: Step | null = step; s; s = s.from) path.push({ x: s.node.x, z: s.node.z })
         return path.reverse()
       }
-      frontier.delete(here)
-      for (const [next, len] of here.links) {
-        const g = cost.get(here)! + len
-        if (g >= (cost.get(next) ?? Infinity)) continue
-        cost.set(next, g)
-        parent.set(next, here)
-        frontier.set(next, g + distance(next, end))
+      if (cost > (best.get(node)?.get(road) ?? Infinity)) continue
+      for (const link of node.links) {
+        if (!lawless && (link.wrong || link.to === step.from?.node || (link.road !== road && this.forbidden(step, link.road)))) continue
+        const next = cost + link.length * (link.wrong ? 3 : 1)
+        let seen = best.get(link.to)
+        if (!seen) best.set(link.to, (seen = new Map()))
+        if (next >= (seen.get(link.road) ?? Infinity)) continue
+        seen.set(link.road, next)
+        push(frontier, { step: { node: link.to, road: link.road, cost: next, from: step }, f: next + distance(link.to, end) })
       }
     }
-    return [goal]
+    return lawless ? [goal] : this.route(p, goal, true)
   }
+
+  /** A turn into `road` that is banned after the last one or two roads driven. */
+  private forbidden(step: Step, road: number) {
+    let before: Step | null = step
+    while (before && before.road === step.road) before = before.from
+    return this.banned.has(`${step.road},${road}`) || this.banned.has(`${before?.road},${step.road},${road}`)
+  }
+}
+
+/** A binary heap by `f`, smallest first. */
+function push<T extends { f: number }>(heap: T[], item: T) {
+  let i = heap.push(item) - 1
+  while (i) {
+    const up = (i - 1) >> 1
+    if (heap[up].f <= item.f) break
+    heap[i] = heap[up]
+    i = up
+  }
+  heap[i] = item
+}
+function pop<T extends { f: number }>(heap: T[]) {
+  const top = heap[0],
+    item = heap.pop()!
+  for (let i = 0; heap.length; ) {
+    let k = 2 * i + 1
+    if (k + 1 < heap.length && heap[k + 1].f < heap[k].f) k++
+    if (k >= heap.length || heap[k].f >= item.f) {
+      heap[i] = item
+      break
+    }
+    heap[i] = heap[k]
+    i = k
+  }
+  return top
 }

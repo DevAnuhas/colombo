@@ -5,6 +5,8 @@
 import { Color, DataTexture, FloatType, LinearFilter, MeshStandardMaterial, NoColorSpace, RGBAFormat, ShaderChunk, Vector3, type IUniform, type Material } from 'three'
 import { lookTable } from '../kit/looks'
 import { riseAt } from '../kit/MeshBuilder'
+import { OVERHEAD } from '../ride/Collision'
+import type { Decks } from '../street/flyovers'
 import type { Manifest, MeshKind } from '../tiles/format'
 import { NOISE, NOISE_MAP } from './atmosphere'
 import { FACADE } from './facade.glsl'
@@ -22,6 +24,8 @@ export class Fields {
   private readonly lifted: Uint8Array
   private readonly x0: number
   private readonly z0: number
+  /** The flyovers above this ground. */
+  decks?: Decks
 
   constructor(private readonly manifest: Manifest) {
     this.size = (manifest.samples - 1) * manifest.grid.n + 1
@@ -49,22 +53,24 @@ export class Fields {
     return { patch, x, y }
   }
 
-  /** How far a bridge, or the bank leading up to it, lifts the street here. */
-  rise(x: number, z: number) {
+  /** How far a bridge, or the bank leading up to it, lifts the street here. On a flyover for what was as high as `near`. */
+  rise(x: number, z: number, near = 0) {
     const u = (x - this.x0) / FIELD_STEP, v = (z - this.z0) / FIELD_STEP
-    return u < 0 || v < 0 || u > this.size - 1 || v > this.size - 1 ? 0 : riseAt(this.lifted, this.size, u, v)
+    const ground = u < 0 || v < 0 || u > this.size - 1 || v > this.size - 1 ? 0 : riseAt(this.lifted, this.size, u, v)
+    return Math.max(ground, this.decks?.under(x, z, near) ?? 0)
   }
 
-  /** Reject candidate sidewalk spawns inside footprints, across a shore or in the carriageway. */
+  /** Reject candidate sidewalk spawns inside footprints or the ramp of a flyover, across a shore or in the carriageway. */
   sidewalk(x: number, z: number) {
     const i = Math.round((x - this.x0) / FIELD_STEP), j = Math.round((z - this.z0) / FIELD_STEP)
     if (i < 0 || j < 0 || i >= this.size || j >= this.size) return false
     const k = (j * this.size + i) * 4
-    return this.data[k] > 10 && (this.data[k + 2] < 80 || this.rise(x, z) > 0.2) && this.height(x, z) > 0.08
+    return this.data[k] > 10 && (this.data[k + 2] < 80 || this.rise(x, z) > 0.2) && this.height(x, z) > 0.08 && (this.decks?.at(x, z) ?? OVERHEAD) >= OVERHEAD
   }
 
   /** Height above the street: the pavement stands 12 cm above the carriageway, with the kerb rounded off for the wheels. */
-  height(x: number, z: number) {
+  height(x: number, z: number, near = 0) {
+    if (this.decks?.under(x, z, near) !== undefined) return 0
     const u = (x - this.x0) / FIELD_STEP, v = (z - this.z0) / FIELD_STEP, i = Math.floor(u), j = Math.floor(v)
     if (i < 0 || j < 0 || i >= this.size - 1 || j >= this.size - 1) return 0
     const at = (a: number, b: number) => this.data[(b * this.size + a) * 4 + 1], f = u - i, g = v - j

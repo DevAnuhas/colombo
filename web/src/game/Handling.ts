@@ -10,6 +10,8 @@ export type Kind = keyof typeof handling
 export type Spec = (typeof handling)[Kind]
 export interface Driver {
   x: number
+  /** Height of the bridge or flyover it is on. */
+  y?: number
   z: number
   heading: number
   speed: number

@@ -82,14 +82,14 @@ export class StreetLights {
     night: number,
     p: Point,
     car: Car | null,
-    traffic: (Point & { heading: number; long: number })[],
+    traffic: (Point & { y?: number; heading: number; long: number })[],
     patrols: Car[],
     target: Point | undefined,
     race: boolean,
   ) {
     this.marker.visible = !!target
     if (target) {
-      this.marker.position.set(target.x, this.ground.rise(target.x, target.z) + 0.14, target.z)
+      this.marker.position.set(target.x, this.ground.rise(target.x, target.z, 0) + 0.14, target.z)
       this.jewel.position.y = 2.9 + 0.18 * Math.sin(time * 4)
       this.jewel.rotation.y = time * 1.7
       this.jewel.scale.setScalar(Math.min(9, 1 + distance(p, target) / 75))
@@ -102,8 +102,8 @@ export class StreetLights {
         d = spec.span + spec.radius
       const lamp = along(car, car.heading, d),
         to = along(car, car.heading, d + 13)
-      this.beam.position.set(lamp.x, this.ground.rise(lamp.x, lamp.z) + 0.96, lamp.z)
-      this.beam.target.position.set(to.x, this.ground.rise(to.x, to.z), to.z)
+      this.beam.position.set(lamp.x, this.ground.rise(lamp.x, lamp.z, car.y) + 0.96, lamp.z)
+      this.beam.target.position.set(to.x, this.ground.rise(to.x, to.z, (car.y ?? 0) + 0.5), to.z)
     }
     const { pools, halos } = this
     pools.count = halos.count = 0
@@ -123,21 +123,21 @@ export class StreetLights {
       for (const other of moving)
         if (distance(other, p) < 110) {
           const front = along(other, other.heading, other.long + 4.7)
-          put(pools, front, this.ground.rise(front.x, front.z) + 0.05, 3.7, 7, white, other.heading)
+          put(pools, front, this.ground.rise(front.x, front.z, other.y) + 0.05, 3.7, 7, white, other.heading)
           for (const side of other.long < 1.5 ? [0] : [-0.6, 0.6]) {
             const lamp = along(other, other.heading, other.long, side)
-            put(halos, lamp, this.ground.rise(lamp.x, lamp.z) + 0.79, 0.72, 1, white)
+            put(halos, lamp, this.ground.rise(lamp.x, lamp.z, other.y) + 0.79, 0.72, 1, white)
           }
         }
       const flash = beacon[Math.floor(performance.now() / 125) % 2]
       for (const patrol of patrols)
         if (distance(patrol, p) < 100) {
-          put(pools, patrol, this.ground.rise(patrol.x, patrol.z) + 0.06, 4.8, 5.5, flash, patrol.heading)
+          put(pools, patrol, this.ground.rise(patrol.x, patrol.z, patrol.y) + 0.06, 4.8, 5.5, flash, patrol.heading)
         }
       if (car) {
         const spec = handling[car.kind],
           tail = along(car, car.heading, -spec.span - spec.radius - 0.45)
-        put(pools, tail, this.ground.rise(tail.x, tail.z) + 0.04, 1.9, car.braking ? 2.1 : 1.15, red, car.heading)
+        put(pools, tail, this.ground.rise(tail.x, tail.z, car.y) + 0.04, 1.9, car.braking ? 2.1 : 1.15, red, car.heading)
       }
     }
     for (const mesh of [pools, halos]) {

@@ -7,7 +7,7 @@
 //              cap u16 x3/triangle, y i16 x2/solid (base, top), look u8 x9/solid (wall rgb, roof rgb, style, seed, roof kind)
 //   meshes   ground, water and lane paint: pos i16 x4 (w unused), col u8 x4 (a = ground class), idx; all of it faces up
 //   lines    i16 x2 (delta): kerb, rails and one list per kind of shoreline; `n` holds the points per line
-//   fields   u8 x4 per sample, as horizontal deltas in separate planes: see 05_roads_water.py
+//   fields   u8 x3 per sample, as horizontal deltas in separate planes: see 05_roads_water.py
 //   rise     u8 per sample, likewise: how far bridge decks lift the ground, in tiles that have one. Everything else is
 //            stored as if flat and bent by the app. The `deck` mesh is the underside of those decks, for the same worker
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -127,10 +127,10 @@ function encodeSolids(list, ox, oz, q) {
 }
 
 function encodeFields(index) {
-  const n = ground.samples, size = n * n, at = index * size * 4
-  const a = new Uint8Array(size * 4)
-  for (let k = 0; k < 4; k++)
-    for (let i = 0; i < size; i++) a[k * size + i] = fields[at + i * 4 + k] - (i % n ? fields[at + (i - 1) * 4 + k] : 0)
+  const n = ground.samples, size = n * n, at = index * size * 3
+  const a = new Uint8Array(size * 3)
+  for (let k = 0; k < 3; k++)
+    for (let i = 0; i < size; i++) a[k * size + i] = fields[at + i * 3 + k] - (i % n ? fields[at + (i - 1) * 3 + k] : 0)
   return a
 }
 
@@ -220,10 +220,7 @@ ground.tiles.forEach(({ tx, tz, surface, deck, shore, kerb, rails, marks }, inde
       else meshes.ground.cap(rings, LOW.has(name) ? 0 : KERB, GROUND[name])
     }
   for (const rings of deck) meshes.deck.cap(rings, SOFFIT_Y, 0)
-  for (const [x0, z0, x1, z1, w, y] of marks) {
-    const l = Math.hypot(x1 - x0, z1 - z0), nx = ((z1 - z0) / l) * (w / 2), nz = (-(x1 - x0) / l) * (w / 2)
-    meshes.marks.cap([[[x0 + nx, z0 + nz], [x1 + nx, z1 + nz], [x1 - nx, z1 - nz], [x0 - nx, z0 - nz]]], y, MARK)
-  }
+  for (const [y, ...xz] of marks) meshes.marks.cap([Array.from({ length: xz.length / 2 }, (_, i) => [xz[i * 2], xz[i * 2 + 1]])], y, MARK)
   const list = cells.get(`${tx}_${tz}`) ?? []
   const id = `t_${tx}_${tz}`
   const bytes = pack(`${id}.bin`, ox, oz, { solids: { list, q: Q }, meshes, lines: { kerb, rails, ...shore }, field: index })

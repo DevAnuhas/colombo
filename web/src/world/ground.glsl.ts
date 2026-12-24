@@ -15,7 +15,7 @@ void surface() {
   int kind = int(vClass + 0.5);
   vec2 p = vWorld.xz;
   vec4 f = fieldsAt(p);
-  float wall = f.r * 6.4, road = f.g * 12.75 - 4.0, sea = f.b * 25.5 - 8.0, ruled = f.a;
+  float wall = f.r * 6.4, road = f.g * 12.75 - 4.0, sea = f.b * 25.5 - 8.0;
   float out_ = outside(p);
   if (out_ > 0.0) road = 1.65; // no distance fields out there: an even carriageway
   float px = max(fwidth(p.x), fwidth(p.y)), broad = fbm(p * 0.023), mid = fbm(p * 0.17 + 9.0);
@@ -45,8 +45,7 @@ void surface() {
     float d = length(p - m * 23.0 - c);
     if (road > 1.2) { gAlbedo = mix(gAlbedo, vec3(0.055, 0.05, 0.045) * (1.0 + step(0.5, fract(d * 14.0))), 1.0 - smoothstep(0.33, 0.35 + px, d)); gAlbedo *= 1.0 - 0.5 * band(d, 0.35, 0.41, px); }
     float wear = smoothstep(0.30, 0.62, t.h * 0.5 + noise(p * 2.3) * 0.5 + 0.08 - tracks * 0.12);
-    float line = kind == 20 ? 1.0 : ruled * band(road, 0.36, 0.48, px * 0.5);
-    gAlbedo = mix(gAlbedo, vec3(0.68, 0.66, 0.58) * (0.8 + 0.3 * t.h), line * (0.35 + 0.6 * wear));
+    if (kind == 20) gAlbedo = mix(gAlbedo, vec3(0.68, 0.66, 0.58) * (0.8 + 0.3 * t.h), 0.35 + 0.6 * wear);
     gSpec = 0.55; bump = 0.9;
   } else if (kind == 11) {
     t = wide(L_GRAVEL, p, 2.6);

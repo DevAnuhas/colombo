@@ -87,13 +87,13 @@ function decode(id: string, raw: Uint8Array): DecodedTile {
     let from = 0
     lines[name] = line!.n.map((n) => Float64Array.from(xy.subarray(from * 2, (from += n) * 2), (v) => v * LINE_UNIT))
   }
-  /** Bytes stored as differences along each row, one plane per channel. */
-  const raster = (ref: Ref, channels: number) => {
-    const packed = at(ref), size = packed.length / channels, n = Math.sqrt(size), out = new Uint8Array(packed.length)
-    for (let k = 0; k < channels; k++) for (let i = 0, v = 0; i < size; i++) out[i * channels + k] = v = (i % n ? v : 0) + packed[k * size + i]
+  /** Bytes stored as differences along each row, one plane per channel, unpacked to `stride` bytes per sample. */
+  const raster = (ref: Ref, channels: number, stride = channels) => {
+    const packed = at(ref), size = packed.length / channels, n = Math.sqrt(size), out = new Uint8Array(size * stride)
+    for (let k = 0; k < channels; k++) for (let i = 0, v = 0; i < size; i++) out[i * stride + k] = v = (i % n ? v : 0) + packed[k * size + i]
     return out
   }
-  const fields = header.fields && raster(header.fields, 4), rise = header.rise && raster(header.rise, 1)
+  const fields = header.fields && raster(header.fields, 3, 4), rise = header.rise && raster(header.rise, 1)
   const { deck, ...surfaces } = header.meshes, flat = Object.entries(surfaces).map(([k, m]) => [k, mesh(m)] as const)
   if (rise) for (const [kind, { pos, scale }] of flat) if (kind !== 'water') bend(pos, scale, rise)
 

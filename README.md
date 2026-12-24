@@ -48,6 +48,7 @@ To change the map itself, `pnpm tiles` also needs [uv](https://docs.astral.sh/uv
 | `pnpm check` | Type check |
 | `pnpm verify [url]` | Headless drive against a running server, at desktop and phone size: streaming, traffic, collision, landmark streets and disabled fast travel, minimap, thumb controls, frame rate, console errors, screenshots in `tester/out/`. For real numbers point it at `pnpm build && pnpm preview`, not the dev server |
 | `pnpm verify:game [url]` | Playwright sandbox checks on desktop and mobile. Defaults to the production preview at port 4173. Includes both jobs, wanted stars, controls, FPS and four screenshots in `tester/out/` |
+| `pnpm record-trailer` | Films `?trailer=1` of a fresh build into `trailer.mp4`: 16 s, 1080p, under 20 MB, ready for X. Fails on any page error. Takes about two minutes and needs [ffmpeg](https://ffmpeg.org) |
 | `pnpm soak [traffic\|drives\|bridges]` | No browser: 150 minutes of traffic checked for overlaps and jams, 1,500 random drives checked for a wedged tuk-tuk, then every lane over a raised bridge checked for bumps and obstacles. Takes a few minutes |
 
 ## Deploy
@@ -71,6 +72,7 @@ works too: serve `web/dist`.
 - Landmark pins and starting spots are in `web/src/places.ts`. The minimap is drawn from the street data the traffic uses.
 - `web/src/game/` owns player movement, the camera, jobs, routes, pedestrians, police, the game HUD and Web Audio.
 - `web/src/render/` handles articulated models, HDR environments, two shadow cascades, lights and adaptive bloom. Touch devices start on Medium. Low bypasses the HDR post-processing pass.
+- `web/src/trailer/` is the filmed tour behind `?trailer=1`: four scripted shots in `shots.ts`, no controls. `window.__stepTrailer(frame, fps)` draws any one frame, always the same way, once `window.__trailerReady` is true.
 - Buildings of 45 m or more live in `base.bin`, which is always loaded, so the skyline never pops. Each building is drawn from exactly one file.
 - The tile layout is documented at the top of `pipeline/08_tile.mjs`.
 - `window.sim` exposes mode, vehicle, LKR, mission, waypoint, route, wantedStars, patrols, timeOfDay, graphicsQuality, loadedGlbs, fps and streaming metrics. Only the `?test=1` inspection mode provides `teleport(x, z, heading)` to inspect a location and `look(from, to, fov)` to pin the camera. Call `look()` to resume following.

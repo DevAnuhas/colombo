@@ -229,13 +229,19 @@ export function createTukTuk(color = '#cb241f', occupied = true, passenger = fal
 
   // Springs: the body rolls out of turns, squats and dives, and bobs over kerbs.
   const spring = (stiffness: number, damping: number) => { let x = 0, v = 0; return (target: number, dt: number) => { for (let t = dt; t > 0; t -= 1 / 120) { const h = Math.min(t, 1 / 120); v += ((target - x) * stiffness - v * damping) * h; x += v * h } return x } }
-  const roll = spring(70, 9), dive = spring(80, 10), heave = spring(160, 14)
-  let lastSpeed = 0, push = 0, time = 0
+  const settle = () => ({ roll: spring(70, 9), dive: spring(80, 10), heave: spring(160, 14), lastSpeed: 0, push: 0, time: 0 })
+  let ride = settle()
 
   return {
     root,
+    /** Forget the ride so far, as if newly built. */
+    rest() {
+      ride = settle()
+      brake.value = 0
+      for (const { spin } of [front, ...rear]) spin.rotation.x = 0
+    },
     pose(s: { x: number; z: number; heading: number; speed: number; steer: number; braking: boolean }, ground: Ground, dt: number) {
-      time += dt
+      const time = (ride.time += dt)
       const fx = Math.sin(s.heading), fz = -Math.cos(s.heading)
       const wheels = [[s.x + fx, s.z + fz], [s.x - fx * 0.82 + fz * 0.57, s.z - fz * 0.82 - fx * 0.57], [s.x - fx * 0.82 - fz * 0.57, s.z - fz * 0.82 + fx * 0.57]]
       // The street carries the whole vehicle, tilted on the way up a bridge; kerbs move the wheels and work the springs.
@@ -247,13 +253,13 @@ export function createTukTuk(color = '#cb241f', occupied = true, passenger = fal
       rear[0].pivot.position.y = WHEEL_RADIUS + left
       rear[1].pivot.position.y = WHEEL_RADIUS + right
       for (const { spin } of [front, ...rear]) spin.rotation.x -= (s.speed / WHEEL_RADIUS) * dt
-      if (dt > 0) push += ((s.speed - lastSpeed) / dt - push) * Math.min(1, dt * 10)
-      lastSpeed = s.speed
+      if (dt > 0) ride.push += ((s.speed - ride.lastSpeed) / dt - ride.push) * Math.min(1, dt * 10)
+      ride.lastSpeed = s.speed
       const lean = Math.max(-0.12, Math.min(0.12, s.speed * s.speed * Math.tan(s.steer) * 0.011))
-      body.rotation.z = roll(lean + Math.atan2(right - left, 1.15), dt)
-      body.rotation.x = dive(Math.max(-0.05, Math.min(0.05, push * 0.0085)) + Math.atan2(nose - (left + right) / 2, 1.82), dt)
+      body.rotation.z = ride.roll(lean + Math.atan2(right - left, 1.15), dt)
+      body.rotation.x = ride.dive(Math.max(-0.05, Math.min(0.05, ride.push * 0.0085)) + Math.atan2(nose - (left + right) / 2, 1.82), dt)
       const idle = Math.sin(time * 74) * 0.0014 + (Math.sin(time * 9.7) + Math.sin(time * 14.3)) * 0.0011 * Math.min(1, Math.abs(s.speed) / 5)
-      body.position.y = heave((nose + left + right) / 3, dt) + idle
+      body.position.y = ride.heave((nose + left + right) / 3, dt) + idle
       patch.position.y = (nose + left + right) / 3 + 0.014
       brake.value += ((s.braking ? 1 : 0) - brake.value) * Math.min(1, dt * 14)
     },

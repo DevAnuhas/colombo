@@ -19,7 +19,7 @@ export class Pedestrians {
   // Keep a person's clothing and optional animation rig stable as other
   // walkers are recycled at the edge of the active area.
   private readonly slots = Array.from({ length: 72 }, (_, i) => 72 - i)
-  private readonly rand = random(12345)
+  private rand = random(12345)
   private nearby: Segment[] = []
   private anchor = { x: Infinity, z: Infinity }
   constructor(
@@ -31,8 +31,12 @@ export class Pedestrians {
   private valid(p: Point) {
     return (p.z > 1335 || this.ground.sidewalk(p.x, p.z)) && !this.collision.circle(p.x, p.z, 0.27)
   }
-  reset() {
+  reset(seed?: number) {
     while (this.walkers.length) this.slots.push(this.walkers.pop()!.id)
+    if (seed !== undefined) {
+      this.rand = random(seed)
+      this.slots.sort((a, b) => b - a)
+    }
     this.anchor.x = Infinity
   }
 

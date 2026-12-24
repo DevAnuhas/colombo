@@ -124,6 +124,18 @@ export class Lighting {
     shadow.radius = 1.25
   }
 
+  /** Shadows for views from the air: farther than anybody on the street can see, on larger maps to match. */
+  reach(metres: number, size: number) {
+    const shadow = this.sun.shadow
+    if (shadow.mapSize.x !== size) {
+      shadow.map?.dispose()
+      shadow.map = null
+      shadow.mapSize.setScalar(size)
+    }
+    shadow.camera.far = metres
+    shadow.normalBias = Math.max(0.035, metres / size / 4)
+  }
+
   get name() {
     return times[this.index]
   }

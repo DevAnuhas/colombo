@@ -168,6 +168,10 @@ function build(kind: Kind, color: string, registry: AssetRegistry, staffed: bool
     last = 0
   return {
     root,
+    rest() {
+      travel = last = 0
+      body.rotation.set(0, 0, 0)
+    },
     pose(s: Driver, ground: Ground, dt: number, occupied = true, flashing = false) {
       const x = Math.sin(s.heading),
         z = -Math.cos(s.heading),
@@ -219,6 +223,11 @@ export class Vehicles {
       this.scene.add(mesh.root)
     }
     this.live.get(id)!.mesh.pose(car, this.ground, dt, occupied, flashing)
+  }
+  /** Forget how everybody was leaning and rolling, so that the same drive looks the same again. */
+  rest() {
+    for (const id of this.live.keys()) this.release(id)
+    for (const mesh of [...this.pool.values()].flat()) mesh.rest()
   }
   finish() {
     for (const id of this.live.keys()) if (!this.seen.has(id)) this.release(id)

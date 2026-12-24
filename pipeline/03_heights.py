@@ -23,7 +23,7 @@ def zone_of(x, z):
 
 
 ZONE_FLOORS = {  # (small, large, area that counts as large)
-    "fort": ((3, 5), (8, 15), 600),
+    "fort": ((3, 5), (4, 6), 600),  # the towers here are modelled or tagged; the rest is colonial blocks
     "pettah": ((2, 3), (2, 3), 0),
     "slave_island": ((2, 2), (3, 6), 80),
     "east": ((4, 8), (4, 8), 0),
@@ -105,7 +105,7 @@ overrides = load_overrides()
 with open(OVERRIDES / "facades.csv", newline="") as f:
     facades = {r["osm_id"]: r for r in csv.DictReader(f)}
 heroes = json.loads((OVERRIDES / "heroes.json").read_text())
-replaced = {part for h in heroes.values() for part in h["replaces"]}
+replaced = {part for h in heroes.values() for part in [*h.get("parts", {}).values(), *h.get("replaces", [])]}
 water = shapely.union_all([layers["ocean"].intersection(EXTENT), layers["lakes"]])
 # Port land: mapped industrial/military areas north of Fort, plus the quay warehouses OSM leaves untagged.
 port = shapely.union_all(
@@ -187,13 +187,19 @@ tree = shapely.STRtree([p for p, _, _ in flat])
 dropped = 0
 for b in out:
     for k, (poly, lo, hi) in enumerate(b["solids"]):
-        if lo <= 2 or b["canopy"] or b["passage"]:
+        if lo <= 2 or b["canopy"] or b["passage"] or b["id"] in replaced:  # a sky bridge must not become a wall across the street
             continue
         under = [i for i in tree.query(poly, predicate="intersects") if flat[i][1] < lo and flat[i][2] >= lo - 1
                  and flat[i][0].intersection(poly).area > 0.05 * poly.area]
         if not under:
             b["solids"][k] = (poly, 0.0, hi)
             dropped += 1
+
+# The app models heroes on their mapped footprints: every piece as its base and outline.
+by_id = {b["id"]: b for b in out}
+hero_out = {name: {"at": hero_at[name], "parts": {part: [
+    {"base": round(lo, 2), "ring": np.round(ring(shapely.simplify(p, 0.15).exterior.coords, True), 1).tolist()}
+    for p, lo, _ in by_id[i]["solids"]] for part, i in h.get("parts", {}).items()}} for name, h in heroes.items()}
 
 # Towers and the podiums they stand on are often mapped with the same outer edge. Growing the lower one
 # by 20 cm keeps their walls from sharing a plane and z-fighting.
@@ -269,7 +275,7 @@ for s in solid_list:
 
 (WORK / "buildings.json").write_text(json.dumps({
     "merged": len(merged["buildings"]), "sources": dict(Counter(b["src"] for b in merged["buildings"])),
-    "heights": dict(how), "heroes": hero_at, "buildings": out}))
+    "heights": dict(how), "heroes": hero_out, "buildings": out}))
 print(f"heights: {dict(how)}; {len(out)} extruded records, {passages} road passages, {dropped} unsupported bases dropped to ground, "
       f"{grown} podiums grown clear of their towers")
 print(f"facades: {dict(Counter(b['style'] for b in out))} (style: count), roofs {dict(Counter(s['roof_kind'] for s in solid_list))}, "

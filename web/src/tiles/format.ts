@@ -2,6 +2,9 @@
 
 export interface TileRef { id: string; tx: number; tz: number; bytes: number }
 
+/** A building modelled in code. Its footprints by part, a part that the map cuts up as several pieces, each with the height it starts at. */
+export interface Hero { at: [x: number, z: number]; parts: Record<string, { base: number; ring: [x: number, z: number][] }[]> }
+
 export interface Manifest {
   rev: string
   tileSize: number
@@ -9,7 +12,7 @@ export interface Manifest {
   samples: number
   grid: { x0: number; z0: number; n: number }
   spawn: { x: number; z: number; heading: number }
-  heroes: Record<'lotus_tower' | 'seema_malaka' | 'red_mosque', [x: number, z: number]>
+  heroes: Record<string, Hero>
   base: { file: string; bytes: number }
   scene: { file: string; bytes: number }
   /** The coarse city beyond the grid, always resident. */
@@ -47,6 +50,5 @@ export interface DecodedTile {
   rise?: Uint8Array<ArrayBuffer>
 }
 
-export interface Override { x: number; z: number; seeds: number[] }
-export type DecodeRequest = { id: string; url: string; overrides: Override[] } | { id: string; relief: true } | { id: string; forget: true }
+export type DecodeRequest = { id: string; url: string } | { id: string; relief: true } | { id: string; forget: true }
 export type DecodeReply = { id: string; tile: DecodedTile } | { id: string; relief: DecodedMesh | null } | { id: string; error: string }

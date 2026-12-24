@@ -1,18 +1,16 @@
-/** Landmarks too particular for the building kit: Lotus Tower, Seema Malaka and the Red Mosque. */
-import { Mesh, type Scene } from 'three'
+/** Everything modelled by hand: the shrines here and in redMosque.ts, the towers and public buildings in landmarks/. */
+import { Mesh, type Material, type Scene } from 'three'
+import type { Collision } from '../ride/Collision'
 import type { Manifest } from '../tiles/format'
+import { geometryOf } from '../tiles/TileStreamer'
+import { landmarks } from './landmarks'
+import { Site } from './landmarks/site'
 import { Model, modelMaterial, type Finish } from './model'
 import { redMosque } from './redMosque'
 import { MIRRORED } from './water'
 
 type P3 = [number, number, number]
-const TAU = Math.PI * 2
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
-const hex = (a: string, b: string, t: number) => '#' + [1, 3, 5].map((i) => Math.round(lerp(parseInt(a.slice(i, i + 2), 16), parseInt(b.slice(i, i + 2), 16), t)).toString(16).padStart(2, '0')).join('')
-
-/** Horizontal section, counter-clockwise from above when read towards +y. */
-const ring = (y: number, radius: (a: number) => number, sides: number): P3[] =>
-  Array.from({ length: sides }, (_, k) => { const a = (-k / sides) * TAU, r = radius(a); return [Math.cos(a) * r, y, Math.sin(a) * r] })
 
 /** Piecewise-linear profile lookup. */
 function profile(rows: [number, number][]) {
@@ -20,77 +18,6 @@ function profile(rows: [number, number][]) {
     for (let i = 0; i + 1 < rows.length; i++) if (y <= rows[i + 1][0]) return lerp(rows[i][1], rows[i + 1][1], Math.max(0, (y - rows[i][0]) / (rows[i + 1][0] - rows[i][0])))
     return rows.at(-1)![1]
   }
-}
-
-function lotusTower() {
-  const m = new Model()
-  const STONE: Finish = { color: '#d9d6cd', rough: 0.7 }, GOLD: Finish = { color: '#e0b04a', rough: 0.3, metal: 0.75 }, WHITE: Finish = { color: '#e9ebea', rough: 0.45 }
-
-  // Lotus throne: two tiers that flare outwards, clad in petal-shaped glass.
-  const drum = (rows: [number, number][], f: Finish, sides = 64) => m.loft(rows.map(([y, r]) => ring(y, () => r, sides)), f, { caps: false, smooth: false })
-  drum([[-1, 37], [0.6, 37]], STONE)
-  drum([[0.6, 34.5], [9.2, 40]], { color: '#6d4a68', rough: 0.12, metal: 0.7 })
-  drum([[9.2, 40.6], [10.2, 40.6]], STONE)
-  drum([[10.2, 36], [18.8, 41.6]], { color: '#7c4d73', rough: 0.12, metal: 0.7 })
-  drum([[18.8, 42.2], [19.9, 42.2]], STONE)
-  drum([[19.9, 42.2], [19.95, 26]], STONE)
-  drum([[9.2, 34], [9.25, 40.6]], STONE)
-  drum([[19.95, 26], [23, 24], [23.05, 13]], { color: '#c3c6c0', rough: 0.6 })
-  for (const [y0, y1, r0, r1, count, shift] of [[0.6, 9.4, 34.9, 41.2, 32, 0], [10.2, 19.2, 36.4, 42.9, 32, 0.5]]) for (let i = 0; i < count; i++) {
-    const a = ((i + shift) / count) * TAU, w = (0.46 / count) * TAU
-    for (let k = 0; k < 4; k++) {
-      const [v0, v1] = [k / 4, (k + 1) / 4], at = (v: number, s: number): P3 => { const h = w * Math.sqrt(Math.max(0, 1 - v ** 2.4)), r = lerp(r0, r1, v) + 0.35; return [Math.cos(a + s * h) * r, lerp(y0, y1, v), Math.sin(a + s * h) * r] }
-      m.loft([[at(v0, 1), at(v0, -1)], [at(v1, 1), at(v1, -1)]], { color: hex('#f0c9a4', '#c0458c', v0), rough: 0.22, metal: 0.35 }, { closed: false, caps: false, smooth: false })
-    }
-  }
-
-  // Stem: eight ribs that splay into roots at the bottom.
-  const stem = profile([[18, 17.5], [30, 13.2], [48, 10.6], [80, 9.1], [150, 7.9], [196, 7.5], [207, 8.6]])
-  const levels = [18, 23, 30, 38, 48, 62, 80, 104, 130, 156, 180, 196, 207]
-  for (let i = 0; i + 1 < levels.length; i++) {
-    const flute = (y: number) => ring(y, (a) => stem(y) * (0.90 + 0.13 * Math.max(0, Math.cos(a * 8)) ** 0.7 + (y < 60 ? (0.16 * (60 - y)) / 42 * Math.max(0, Math.cos(a * 8)) ** 2 : 0)), 64)
-    m.loft([flute(levels[i]), flute(levels[i + 1])], { color: hex('#7fa98a', '#b9cfae', i / levels.length), rough: 0.55 }, { caps: false, smooth: false })
-  }
-  for (const y of [62, 104, 150, 188]) drum([[y, stem(y) * 1.06], [y + 0.9, stem(y) * 1.06]], WHITE, 48)
-
-  // Flower: a glass heart wrapped in 32 petals, pink at the base and running to pale yellow at the tips.
-  const heart = profile([[205, 8.4], [210, 12.2], [217, 17.0], [226, 20.4], [235, 21.0], [244, 19.0], [252, 15.0], [259, 10.4], [265, 7.2]])
-  const rows = Array.from({ length: 21 }, (_, i) => 205 + i * 3)
-  for (let i = 0; i + 1 < rows.length; i++) m.loft([ring(rows[i], () => heart(rows[i]), 48), ring(rows[i + 1], () => heart(rows[i + 1]), 48)], { color: i % 2 ? '#5b3358' : '#74406c', rough: 0.1, metal: 0.8 }, { caps: false, smooth: false })
-  const cup = profile([[205, 9.6], [211, 14.0], [218, 18.6], [226, 21.8], [234, 23.2], [243, 23.0], [252, 21.2], [262, 18.4]])
-  const petals = (count: number, y0: number, y1: number, shift: number, lift: number, flare: number, wide: number) => {
-    for (let i = 0; i < count; i++) {
-      const a = ((i + shift) / count) * TAU, w = (wide / count) * TAU, bits = 8
-      const at = (v: number, s: number): P3 => {
-        // Widest a third of the way up, drawn out to a point, cupped across and curling out at the tip.
-        const y = lerp(y0, y1, v - 0.04 * v * s * s), h = w * (0.62 + 0.38 * Math.sin(Math.min(1, v * 2.4) * Math.PI / 2)) * (1 - v ** 2.5) ** 0.8, r = cup(y) + lift - 1.5 * s * s * (1 - v) + flare * v ** 4
-        return [Math.cos(a + s * h) * r, y, Math.sin(a + s * h) * r]
-      }
-      for (let k = 0; k < bits; k++) {
-        const v0 = k / bits, v1 = (k + 1) / bits, row = (v: number) => [1, 0.45, 0, -0.45, -1].map((s) => at(v, s))
-        m.loft([row(v0), row(v1)], { color: v0 < 0.5 ? hex('#7d2467', '#c9478f', v0 / 0.5) : hex('#c9478f', '#f3c57f', (v0 - 0.5) / 0.5), rough: 0.16, metal: 0.4 }, { closed: false, caps: false, smooth: false })
-      }
-      for (const s of [-1, 1]) m.tube(Array.from({ length: 9 }, (_, k) => at(k / 8, s)), 0.17, GOLD, 4, 12)
-    }
-  }
-  petals(16, 218, 264, 0.5, -1.2, 1.6, 0.56)
-  petals(8, 209, 253, 0, 0.4, 3.4, 0.52)
-  petals(8, 204.5, 239, 0.5, 1.5, 4.6, 0.46)
-
-  // Tower house roof, observation rail and the mast: square concrete, square steel, octagonal steel, square tip.
-  drum([[263, 9.4], [265.2, 9.4], [265.3, 2]], WHITE, 32)
-  drum([[266.6, 9.2], [266.8, 9.2]], GOLD, 32)
-  const mast = (y0: number, y1: number, w: number, f: Finish, sides = 4) => m.cylinder((w * 0.92) / Math.SQRT2, w / Math.SQRT2, y1 - y0, [0, (y0 + y1) / 2, 0], f, [0, Math.PI / 4, 0], sides)
-  mast(265, 292, 4.4, { color: '#dcdcd6', rough: 0.7 })
-  for (let i = 0; i < 4; i++) mast(292 + i * 7.7, 299.7 + i * 7.7, 2.5 - i * 0.12, i % 2 ? WHITE : { color: '#c4402c', rough: 0.5 })
-  mast(322.8, 341, 1.5, WHITE, 8)
-  mast(341, 356, 0.75, { color: '#c4402c', rough: 0.5 })
-  for (const y of [292, 307, 322.8, 341]) drum([[y - 0.3, 2.3], [y + 0.3, 2.3]], WHITE, 16)
-  const tower = m.build()
-  // Only the tower receives the programmable light display (modelMaterial).
-  const finish = tower.attributes.finish
-  for (let i = 0; i < finish.count; i++) finish.setZ(i, 7)
-  return tower
 }
 
 const TIMBER: Finish = { color: '#4a2c1a', rough: 0.55 }, CORAL: Finish = { color: '#e6e1d4', rough: 0.8 }, BRONZE: Finish = { color: '#7a6034', rough: 0.35, metal: 0.8 }, GILT: Finish = { color: '#e3b341', rough: 0.25, metal: 0.85 }
@@ -158,19 +85,40 @@ function seemaMalaka() {
   return m.build()
 }
 
-export function addHeroes(scene: Scene, { heroes }: Manifest, replaced: ReadonlySet<string> = new Set()) {
+const CELL = 500 // metres; what stands in one cell becomes one mesh
+
+export function addHeroes(scene: Scene, { heroes }: Manifest, facade: Material, collision: Collision, replaced: ReadonlySet<string> = new Set()) {
   const material = modelMaterial()
-  const stand = (geometry: ReturnType<Model['build']>, [x, z]: [number, number], turn: number) => {
-    const mesh = new Mesh(geometry, material)
-    mesh.position.set(x, 0, z)
-    mesh.rotation.y = turn
+  const settle = (mesh: Mesh) => {
     mesh.castShadow = mesh.receiveShadow = true
     mesh.layers.enable(MIRRORED)
     mesh.updateMatrixWorld()
     mesh.matrixAutoUpdate = false
     scene.add(mesh)
   }
-  if (!replaced.has('lotus_tower')) stand(lotusTower(), heroes.lotus_tower, 0)
-  stand(seemaMalaka(), heroes.seema_malaka, 0.675)
-  if (!replaced.has('red_mosque')) stand(redMosque(), heroes.red_mosque, 0)
+  const stand = (geometry: ReturnType<Model['build']>, [x, z]: [number, number], turn: number) => {
+    const mesh = new Mesh(geometry, material)
+    mesh.position.set(x, 0, z)
+    mesh.rotation.y = turn
+    settle(mesh)
+  }
+  stand(seemaMalaka(), heroes.seema_malaka.at, 0.675)
+  if (!replaced.has('red_mosque')) stand(redMosque(), heroes.red_mosque.at, 0)
+
+  const sites = new Map<string, Site>()
+  for (const { name, at, draw } of landmarks(heroes)) {
+    if (replaced.has(name)) continue
+    const [x, z] = at.map((v) => (Math.floor(v / CELL) + 0.5) * CELL), key = `${x},${z}`
+    let site = sites.get(key)
+    if (!site) sites.set(key, (site = new Site(x, z)))
+    draw(site)
+  }
+  for (const [id, site] of sites) {
+    const data = site.finish(), mesh = new Mesh(geometryOf(data), facade)
+    mesh.name = `landmarks:${id}`
+    mesh.position.set(site.x0, 0, site.z0)
+    mesh.scale.setScalar(data.scale)
+    settle(mesh)
+    collision.add(mesh.name, Float32Array.from(site.obstacles), new Float32Array())
+  }
 }

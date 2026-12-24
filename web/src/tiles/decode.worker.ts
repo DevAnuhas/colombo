@@ -4,7 +4,7 @@ import { MeshoptDecoder } from 'meshoptimizer/decoder'
 import { relief, shell, type Solid } from '../kit/buildings'
 import { decks, edges } from '../kit/edges'
 import { bend, MeshBuilder, sphereOf } from '../kit/MeshBuilder'
-import type { DecodedMesh, DecodedTile, DecodeReply, DecodeRequest, MeshKind, Override } from './format'
+import type { DecodedMesh, DecodedTile, DecodeReply, DecodeRequest, MeshKind } from './format'
 
 const MAGIC = 0x32544c43
 const LINE_UNIT = 0.02
@@ -26,7 +26,7 @@ interface Parts { solids: Solid[]; lines: Partial<Record<string, Float64Array[]>
 /** Footprints of the loaded tiles, kept so close-up detail can be built when the player comes near. */
 const parts = new Map<string, Parts>()
 
-function decode(id: string, raw: Uint8Array, overrides: Override[]): DecodedTile {
+function decode(id: string, raw: Uint8Array): DecodedTile {
   const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength)
   if (view.getUint32(0, true) !== MAGIC) throw new Error('not a Colombo tile')
   const jsonLength = view.getUint32(4, true)
@@ -77,14 +77,6 @@ function decode(id: string, raw: Uint8Array, overrides: Override[]): DecodedTile
         s.rings.push(Float64Array.from(xz.subarray(point * 2, (point + n) * 2), (v) => v * h.q))
         s.edges.push(edge.slice(point, point + n))
         point += n
-      }
-      // Style 0 keeps the original footprint for physics but omits shell and relief.
-      if (overrides.length && s.style) {
-        const ring = s.rings[0]
-        let x = 0, z = 0
-        for (let j = 0; j < ring.length; j += 2) { x += ring[j]; z += ring[j + 1] }
-        if (overrides.some(o => o.seeds.includes(s.seed) &&
-          Math.hypot(x * 2 / ring.length + header.o[0] - o.x, z * 2 / ring.length + header.o[1] - o.z) < 135)) s.style = 0
       }
       solids.push(s)
     }
@@ -160,7 +152,7 @@ self.onmessage = async ({ data }: MessageEvent<DecodeRequest>) => {
     const response = await fetch(data.url)
     if (!response.ok) throw new Error(`${response.status} for ${data.url}`)
     const [packed] = await Promise.all([response.arrayBuffer(), MeshoptDecoder.ready])
-    const tile = decode(id, inflateSync(new Uint8Array(packed)), data.overrides ?? [])
+    const tile = decode(id, inflateSync(new Uint8Array(packed)))
     reply({ id, tile }, [...Object.values(tile.meshes).flatMap(buffersOf), tile.walls.buffer, tile.shore.buffer, ...[tile.fields, tile.rise].flatMap((a) => (a ? [a.buffer] : []))])
   } catch (error) {
     reply({ id, error: String(error) })

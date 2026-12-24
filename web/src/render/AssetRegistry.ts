@@ -1,7 +1,6 @@
 import { AnimationMixer, Box3, Group, Mesh, Quaternion, Vector3, type AnimationAction, type Object3D, type Scene } from 'three'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js'
-import type { Override } from '../tiles/format'
 import { MIRRORED } from '../world/water'
 
 declare const __MODELS__: Record<string, string>
@@ -10,7 +9,6 @@ interface Landmark {
   x: number
   z: number
   height: number
-  seeds?: number[]
 }
 interface Manifest {
   landmarks: Record<string, Landmark>
@@ -22,7 +20,6 @@ export class AssetRegistry {
   private readonly files = new Map<string, GLTF>()
   readonly loadedGlbs: string[] = []
   readonly replaced = new Set<string>()
-  readonly overrides: Override[] = []
 
   async load(scene: Scene) {
     const base = new URL('assets/', document.baseURI)
@@ -53,13 +50,12 @@ export class AssetRegistry {
           this.files.set(key, gltf)
           const landmark = manifest.landmarks[key]
           if (landmark) {
-            const { x, z, seeds, height } = landmark
+            const { x, z, height } = landmark
             const object = this.instance(key, height, 'y')!
             object.position.set(x, 0, z)
             object.traverse((node) => node.layers.enable(MIRRORED))
             scene.add(object)
             this.replaced.add(key)
-            if (seeds) this.overrides.push({ x, z, seeds })
           }
           this.loadedGlbs.push(file)
         } catch {

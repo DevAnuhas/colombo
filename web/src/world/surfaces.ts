@@ -2,7 +2,8 @@
  * Materials for the tiles: three's physically based material with its inputs computed in the shader. Tiles carry only
  * shape, paint and a class number; texture comes from the surface library, placed in world metres.
  */
-import { DataTexture, LinearFilter, MeshStandardMaterial, NoColorSpace, RGBAFormat, ShaderChunk, Vector3, type IUniform, type Material } from 'three'
+import { Color, DataTexture, FloatType, LinearFilter, MeshStandardMaterial, NoColorSpace, RGBAFormat, ShaderChunk, Vector3, type IUniform, type Material } from 'three'
+import { lookTable } from '../kit/looks'
 import { riseAt } from '../kit/MeshBuilder'
 import type { Manifest, MeshKind } from '../tiles/format'
 import { NOISE, NOISE_MAP } from './atmosphere'
@@ -156,11 +157,22 @@ function surfaceMaterial(body: string, facade: boolean, uniforms: Record<string,
   return material
 }
 
+/** The facades in kit/looks.ts as a texture: one row each. */
+function lookTexture() {
+  const rows = lookTable(), data = new Float32Array(rows.length * 20), color = new Color()
+  rows.forEach((l, i) => data.set([
+    ...color.set(l.glass).toArray(), l.bay, ...color.set(l.frame).toArray(), 0, l.side, l.sill, l.head, l.depth, l.across, l.up, l.bar, l.mirror, l.vary, l.lit, l.lamps, l.pattern,
+  ], i * 20))
+  const texture = new DataTexture(data, 5, rows.length, RGBAFormat, FloatType)
+  texture.needsUpdate = true
+  return texture
+}
+
 export function createMaterials(library: Library, fields: Fields) {
   if (LIGHTS === ShaderChunk.lights_fragment_begin) throw new Error('three changed its light loop: gSun is not applied')
   const uniforms = {
     tAlbedo: { value: library.albedo }, tNormal: { value: library.normal }, tSigns: { value: library.signs },
-    tFields: { value: fields.texture }, uFields: { value: fields.placement }, tNoise: NOISE_MAP,
+    tFields: { value: fields.texture }, uFields: { value: fields.placement }, tNoise: NOISE_MAP, tLooks: { value: lookTexture() },
   }
   const kit = surfaceMaterial(FACADE, true, uniforms), ground = surfaceMaterial(GROUND, false, uniforms), marks = surfaceMaterial(GROUND, false, uniforms)
   // Paint sits 2 cm above the asphalt; the offset keeps it stable when that is less than a depth step.

@@ -1,8 +1,10 @@
+import { LOOK, PATTERN } from '../kit/looks'
 import { GRAMMAR, SIGNS, SKIN, STREET, STYLE } from '../kit/styles'
 
 const defines = [
   ...Object.entries(STYLE).map(([k, v]) => `#define S_${k.toUpperCase()} ${v}`),
   ...Object.entries(SKIN).map(([k, v]) => `#define K_${k.toUpperCase()} ${v}`),
+  ...Object.entries(PATTERN).map(([k, v]) => `#define P_${k.toUpperCase()} ${v}`),
 ].join('\n')
 const pitches = Object.entries(GRAMMAR).map(([k, g]) => `style == ${k} ? ${g.pitch.toFixed(2)} : `).join('') + '3.0'
 
@@ -216,6 +218,142 @@ void facade(int style, bool street) {
   gSpec *= mix(0.35, 1.0, open_sky);
 }
 
+/** Walls of real buildings: bays, floors and glass from the table in kit/looks.ts, paint from the vertices. */
+uniform highp sampler2D tLooks;
+void landmark(int k) {
+  vec4 a = texelFetch(tLooks, ivec2(0, k), 0), b = texelFetch(tLooks, ivec2(1, k), 0), c = texelFetch(tLooks, ivec2(2, k), 0);
+  vec4 d = texelFetch(tLooks, ivec2(3, k), 0), e = texelFetch(tLooks, ivec2(4, k), 0);
+  vec3 glassTint = a.rgb, barTint = b.rgb;
+  float side = c.x, sill = c.y, head = c.z, depth = c.w, across = d.x, up = d.y, bar = d.z, mirror = d.w;
+  int pattern = int(e.w + 0.5);
+  vec3 N = normalize(vNormalW), T = normalize(vec3(-N.z, 0.0, N.x)), V = normalize(vWorld - cameraPosition);
+  vec3 ray = vec3(dot(V, T), V.y, max(-dot(V, N), 0.02)), sun = vec3(dot(SUN_DIR, T), SUN_DIR.y, dot(SUN_DIR, N));
+  float u = vWall.x, len = vWall.y, y = vWorld.y, seed = vWall.w, G = vTrait.x * 0.001, F = vTrait.y * 0.001;
+  float bays = max(1.0, floor(len / a.w + 0.5)), w = len / bays, bay = floor(u / w), level = floor((y - G) / F);
+  bool ground = y < G && G > F + 0.4;
+  float H = ground ? G : F, fy = ground ? y : y - G - level * F;
+  if (ground) level = -1.0;
+  vec2 g = max(fwidth(vec2(u, y)), vec2(1e-4)), q = vec2(u - (bay + 0.5) * w, fy);
+  float px = max(g.x, g.y), id = hash12(vec2(bay + seed * 3.0, level + seed));
+
+  Tex skinTex = tex(L_CONCRETE, vec2(u + seed * 0.7, y) / 4.0);
+  gAlbedo = vTint * (0.82 + 0.36 * skinTex.c) * mix(1.0, skinTex.ao, 0.6);
+  gRough = mix(skinTex.r, 0.6, 0.5);
+  gNormal = normalize(N + (T * skinTex.n.x + vec3(0.0, skinTex.n.y, 0.0)) * 0.25);
+  grime(u, y, vWall.z, seed, 0.16);
+  float open_sky = smoothstep(-1.0, 22.0, y);
+
+  if (pattern == P_PLANKS) {
+    float row = floor(y / 1.3), wide = 4.0 + 5.0 * hash12(vec2(row, seed)), n = floor((u + 9.0 * hash12(vec2(row, 3.0))) / wide), shade = hash12(vec2(n, row));
+    vec3 plank = shade < 0.42 ? vTint : shade < 0.72 ? glassTint : barTint;
+    float slot = band(fract(y / 1.3) * 1.3, 0.38, 0.92, g.y) * step(0.86, hash12(vec2(row, n + 5.0))) * (1.0 - smoothstep(0.4, 1.0, g.y));
+    float blur = smoothstep(0.7, 2.4, px);
+    gAlbedo *= mix(plank, vTint * 0.42 + glassTint * 0.30 + barTint * 0.28, blur) / max(vTint, vec3(0.02));
+    gAlbedo = mix(gAlbedo, vec3(0.03), slot);
+    gGlow = vec3(1.0, 0.72, 0.42) * slot * night * 0.7;
+  } else if (pattern == P_LOUVRES || pattern == P_SLATS) {
+    float s = pattern == P_LOUVRES ? y / 0.62 : u / 0.62, sw = (pattern == P_LOUVRES ? g.y : g.x) / 0.62, f = fract(s);
+    float gap = mix(smoothstep(0.56 - sw, 0.56 + sw, f) * (1.0 - smoothstep(1.0 - 2.0 * sw, 1.0, f)), 0.4, smoothstep(0.35, 0.9, sw));
+    float slab = pattern == P_LOUVRES ? 0.0 : 1.0 - smoothstep(0.35 - g.y, 0.35 + g.y, fy);
+    gAlbedo = mix(gAlbedo, glassTint, gap * (1.0 - slab) * 0.9);
+    gGlow = vec3(1.0, 0.75, 0.45) * gap * night * 0.10;
+    gAO = 1.0 - 0.4 * gap;
+  } else if (pattern == P_GRILLE) {
+    vec2 f = abs(fract(vec2(u, y) / a.w) - 0.5) * a.w, s = smoothstep(vec2(0.28) + g, vec2(0.28) - g, f);
+    float hole = mix(s.x * s.y, 0.35, smoothstep(0.35, 0.9, px / a.w));
+    gAlbedo = mix(gAlbedo, glassTint, hole);
+    gAO = 1.0 - 0.4 * hole;
+  } else if (pattern == P_LATTICE) {
+    vec2 r = vec2(u + y, u - y) / 3.1, cell = floor(r), f = abs(fract(r) - 0.5), rw = max(fwidth(r), vec2(1e-3));
+    float line = clamp(1.0 - smoothstep(0.045, 0.045 + max(rw.x, rw.y), 0.5 - max(f.x, f.y)), 0.0, 1.0), pick = hash12(cell + seed);
+    float slab = 1.0 - smoothstep(0.5 - g.y, 0.5 + g.y, fy), far = smoothstep(0.35, 0.9, max(rw.x, rw.y));
+    vec3 behind = mix(glassTint * 0.45, vTint * 0.95, slab);
+    vec3 paint = pick < 0.045 ? vec3(0.55, 0.05, 0.04) : pick < 0.09 ? vec3(0.62, 0.38, 0.04) : pick < 0.13 ? vec3(0.18, 0.32, 0.05) : pick < 0.17 ? vec3(0.75) : behind;
+    float leaf = smoothstep(0.30 + rw.x, 0.30 - rw.x, max(f.x, f.y)) * step(pick, 0.17);
+    gAlbedo = mix(mix(behind, paint, leaf), barTint, line * 0.85);
+    gAlbedo = mix(gAlbedo, mix(behind, barTint, 0.3), far);
+    gGlow = vec3(1.0, 0.62, 0.28) * (1.0 - slab) * (1.0 - line) * night * 0.42;
+    gRough = 0.6;
+  } else {
+    Opening o = Opening(w * 0.5 - side, sill, H - head, depth, -1.0);
+    if (ground) { o.y0 = 0.25; o.y1 = H - 0.9; o.depth = max(depth, 0.5); }
+    if (pattern == P_ARCH) o.spring = o.y1 - o.hw * 0.95;
+    float unit = max(px / max(o.hw, 0.3), g.y / max(o.y1 - o.y0, 0.3)), detail = 1.0 - smoothstep(0.35, 1.1, unit);
+    float cover = smoothstep(-0.5 * px, 0.5 * px, within(o, q)), share = clamp(2.0 * o.hw * (o.y1 - o.y0) / (w * H), 0.0, 1.0);
+    if (pattern == P_ZIGZAG && !ground) { // each floor leans the other way, so the members meet
+      float slope = 0.5 * w * (mod(level, 2.0) < 0.5 ? fy / H : 1.0 - fy / H), member = 1.0 - smoothstep(0.24 - px, 0.24 + px, abs(abs(q.x) - slope) * 0.9);
+      cover *= 1.0 - member;
+      share *= 0.68;
+    }
+    if (pattern == P_PLAIN) { cover *= step(0.955, id); share *= 0.045; }
+    vec2 reach = ray.xy / ray.z * o.depth, h = q + reach;
+    float lap = within(o, h), lit, ao = 1.0, rough = 0.5, metal = 0.0, spec = 0.7;
+    vec3 albedo, normal = N, glow = vec3(0.0);
+    if (lap < 0.0 && detail > 0.02) { // the side of the opening
+      float cheek = abs(h.x) > o.hw && h.y > o.y0 ? 1.0 : 0.0, into = cheek > 0.5 ? clamp((o.hw - abs(q.x)) / max(abs(reach.x), 1e-3), 0.0, 1.0) : 0.4;
+      normal = cheek > 0.5 ? T * -sign(h.x) : vec3(0.0, h.y < o.y0 ? 1.0 : -1.0, 0.0);
+      albedo = vTint * 0.85; ao = mix(0.95, 0.4, into); lit = 1.0 - into * 0.8;
+    } else {
+      vec2 s = h + (sun.z > 0.02 ? sun.xy / sun.z * o.depth : vec2(99.0));
+      lit = smoothstep(-0.04, 0.06, within(o, s));
+      ao = mix(1.0, 0.55, smoothstep(0.1, 1.4, o.depth));
+      if (pattern == P_FRAME) { albedo = mix(glassTint, vTint * 0.5, 0.35 * smoothstep(0.0, 1.0, fy / H)); rough = 0.9; spec = 0.1; ao = 0.3; }
+      else {
+        vec2 pane = vec2(2.0 * o.hw / across, (o.y1 - o.y0) / up), at = vec2(h.x + o.hw, h.y - o.y0) / pane, near = abs(fract(at + 0.5) - 0.5) * pane;
+        vec2 thin = (vec2(1.0) - smoothstep(vec2(bar) - g * 0.5, vec2(bar) + g * 0.5, near)) * vec2(1.0, pattern == P_LEAF ? 0.8 : 1.0);
+        thin = mix(thin, clamp(2.0 * bar / pane, 0.0, 1.0), smoothstep(vec2(0.3), vec2(0.9), g / pane)); // bars finer than a pixel turn into their mean
+        float line = max(thin.x, thin.y);
+        vec3 barColor = pattern == P_LEAF ? mix(vec3(0.025), barTint, thin.x / max(line, 1e-3)) : barTint;
+        float tone = hash12(vec2(bay * across + floor(at.x), level * up + floor(at.y)) + seed * 1.3);
+        if (pattern == P_LEAF) tone = mix(hash12(floor(vec2(bay, level) / vec2(2.0, 3.0)) + seed), tone, 0.35);
+        vec2 tilt = (vec2(tone, fract(tone * 17.0)) - 0.5) * 0.02 + (vec2(noise(h * 1.1 + id * 40.0), noise(h * 1.3 + 7.0 + id * 40.0)) - 0.5) * 0.012;
+        normal = normalize(N + T * tilt.x + vec3(0.0, tilt.y, 0.0));
+        vec3 tint = pattern == P_LEAF ? vTint : glassTint;
+        float lamps = pattern == P_LEAF ? thin.x : 0.0;
+        if (pattern == P_CIRCUIT) {
+          // Panels two or three bays wide share a tint; the light lines follow some of their edges.
+          vec2 block = vec2(floor((bay + floor(level / 3.0)) / 2.0), floor(level / 2.0));
+          float mood = hash12(block + seed * 0.37);
+          tint = mood < 0.40 ? glassTint * 0.45 : mood < 0.74 ? glassTint : mood < 0.90 ? vec3(0.05, 0.17, 0.21) : vec3(0.16, 0.23, 0.28);
+          float right = step(0.40, hash12(vec2(floor(bay / 2.0) * 2.0 + floor(level / 3.0) * 7.0, 11.0) + seed)) * step(0.5, mod(bay, 2.0)), low = step(0.38, hash12(vec2(floor(bay / 3.0) + 3.0, level) + seed)) * step(0.5, mod(level, 2.0));
+          float heavy = max(right * (1.0 - smoothstep(0.45 - g.x, 0.45 + g.x, abs(q.x - 0.5 * w + 0.45))), low * (1.0 - smoothstep(0.45 - g.y, 0.45 + g.y, abs(fy - 0.45))));
+          line = max(line * 0.2, heavy);
+          line = mix(line, 0.24, smoothstep(1.2, 3.0, px));
+        }
+        tint *= 1.0 + mix(tone - 0.5, 0.0, smoothstep(0.5, 1.6, unit)) * e.x * 1.3;
+        if (pattern == P_SLANT) {
+          float s = (u + y * 0.55) / 3.4, sw = max(fwidth(s), 1e-3), fin = 1.0 - smoothstep(0.032 - 0.5 * sw, 0.032 + 0.5 * sw, abs(fract(s) - 0.5));
+          line = max(line * 0.6, mix(fin, 0.064, smoothstep(0.35, 0.9, sw)) * 0.8);
+          lamps = (1.0 - smoothstep(0.05, 0.05 + sw, abs(fract(s) - 0.5))) * step(mod(floor(s), 8.0), 0.5); // light runs along one fin in eight
+        }
+        float fresnel = 0.10 + 0.90 * pow(max(1.0 - ray.z, 0.0), 5.0), curtained = hash12(vec2(id * 91.0, 2.0));
+        vec3 inside = vec3(0.0);
+        if (detail > 0.02 && mirror < 0.95) {
+          inside = room(h, ray, w, max(H - 0.2, 2.4), ground ? 6.0 : 4.6, id * 57.0 + level, false);
+          if (!ground && curtained > 0.55) inside = mix(vec3(0.60, 0.57, 0.50) * (0.12 + 0.35 * lit), inside, step(abs(h.x), o.hw * (curtained - 0.3)));
+        }
+        albedo = mix(max(tint * 0.55, vec3(0.03)), tint * 1.7, mirror);
+        metal = mix(0.25, 0.88, mirror); rough = 0.07; spec = 1.0;
+        glow = mix(vec3(0.03), inside, detail) * (1.0 - fresnel) * (1.0 - mirror * 0.8);
+        float occupied = step(id, ground ? 0.95 : e.y);
+        vec3 lamp = mix(vec3(0.62, 0.78, 1.0), vec3(1.0, 0.60, 0.27), step(0.3, curtained));
+        glow = mix(glow, (inside * 0.6 + lamp * (0.12 + fract(id * 7.3) * 0.75)) * occupied, night);
+        albedo = mix(albedo, barColor, line); metal *= 1.0 - line; rough = mix(rough, 0.5, line); glow = glow * (1.0 - line) + (pattern == P_LEAF ? barTint : vec3(1.0, 0.66, 0.32)) * (lamps + (pattern == P_LEAF ? 0.10 : 0.0)) * e.z * night;
+        normal = normalize(mix(normal, N, line));
+      }
+    }
+    float m = mix(share, cover, detail);
+    gAlbedo = mix(gAlbedo, albedo, m); gNormal = normalize(mix(gNormal, normal, m)); gRough = mix(gRough, rough, m); gMetal = metal * m; gGlow = glow * m;
+    gAO *= mix(1.0, ao, m); gSun *= mix(1.0, lit, m); gSpec = mix(0.5, spec, m);
+    if (pattern == P_PLAIN) { // floodlights at the foot and under the rings, brighter on what faces outwards
+      float beam = 0.45 + 0.55 * exp(-max(y - 18.0, 0.0) / 60.0) + 0.45 * smoothstep(120.0, 196.0, y);
+      gGlow += barTint * e.z * night * (1.0 - m) * beam * (0.6 + 0.55 * skinTex.c.g) * (0.55 + 0.45 * abs(dot(N, V)));
+    }
+  }
+  gAO *= mix(0.62, 1.0, open_sky) * mix(0.55, 1.0, smoothstep(0.0, 1.8, y));
+  gSpec *= mix(0.35, 1.0, open_sky);
+}
+
 /** Roofs, ledges, signs, kerbs, embankments: anything without windows. */
 void skin(int code) {
   vec3 N = normalize(vNormalW);
@@ -241,6 +379,13 @@ void skin(int code) {
     gRough = 0.42; gSpec = 0.5; gNormal = N; gGlow = gAlbedo * (0.05 + night * 1.3);
     return;
   }
+  if (code == K_LETTERS) { // white on black in the atlas; what is black there is not part of the sign
+    float n = vTrait.x, ink = texture2D(tSigns, (vec2(mod(n, 4.0), ${(SIGNS.down - 1).toFixed(1)} - floor(n / 4.0)) + clamp(at / 10.0, 0.004, 0.996)) / vec2(4.0, ${SIGNS.down.toFixed(1)})).r;
+    if (ink < 0.4) discard;
+    gAlbedo = vTint; gRough = 0.4; gSpec = 0.5; gNormal = N; gGlow = vTint * (0.04 + night * 1.6);
+    return;
+  }
+  if (code == K_LAMP) { gAlbedo = vTint; gNormal = N; gGlow = vTint * (0.25 + night * 7.0); return; }
   if (code == K_AWNING) {
     float stripe = vTrait.x > 0.5 ? step(0.5, fract(at.x / 0.72)) : 0.0;
     gAlbedo = mix(vTint, vec3(0.80, 0.77, 0.68), stripe) * (0.8 + 0.3 * fbm(at * 1.4 + seed));
@@ -290,7 +435,8 @@ void skin(int code) {
 
 void surface() {
   int code = int(vClass + 0.5);
-  if (code >= ${STREET}) facade(code - ${STREET}, true);
+  if (code >= ${LOOK}) landmark(code - ${LOOK});
+  else if (code >= ${STREET}) facade(code - ${STREET}, true);
   else if (code < 20) facade(code, false);
   else skin(code);
 }

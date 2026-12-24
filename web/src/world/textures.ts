@@ -1,5 +1,5 @@
 import { CanvasTexture, DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping, SRGBColorSpace, type WebGLRenderer } from 'three'
-import { SIGNS } from '../kit/styles'
+import { LETTERS, SIGNS } from '../kit/styles'
 import { LAYERS, SIZE } from './layers'
 
 export interface Library { albedo: DataArrayTexture; normal: DataArrayTexture; signs: CanvasTexture }
@@ -73,6 +73,16 @@ function signAtlas() {
     ctx.strokeRect(x + 2, y + 2, w - 4, h - 4)
     ctx.restore()
   }
+  LETTERS.forEach((name, i) => {
+    const k = SIGNS.shop + SIGNS.stall + i, x = (k % cols) * w, y = Math.floor(k / cols) * h
+    ctx.fillStyle = '#000'
+    ctx.fillRect(x, y, w, h)
+    ctx.fillStyle = '#fff'
+    ctx.font = '700 118px Arial, sans-serif'
+    const size = Math.min(118, (118 * (w - 16)) / ctx.measureText(name).width)
+    ctx.font = `700 ${size}px Arial, sans-serif`
+    ctx.fillText(name, x + w / 2, y + h / 2 + size * 0.05)
+  })
   const texture = new CanvasTexture(canvas)
   texture.colorSpace = SRGBColorSpace
   return texture

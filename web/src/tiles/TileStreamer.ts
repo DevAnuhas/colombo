@@ -3,7 +3,7 @@ import { QUALITY } from '../quality'
 import type { Collision } from '../ride/Collision'
 import type { Fields } from '../world/surfaces'
 import { MIRRORED } from '../world/water'
-import type { DecodedMesh, DecodedTile, DecodeReply, DecodeRequest, Manifest, MeshKind, Override, TileRef } from './format'
+import type { DecodedMesh, DecodedTile, DecodeReply, DecodeRequest, Manifest, MeshKind, TileRef } from './format'
 
 const MAX_IN_FLIGHT = 6
 const ATTACH_PER_FRAME = 2 // GPU uploads happen on attach, so spread them out
@@ -47,7 +47,6 @@ export class TileStreamer {
     private readonly baseUrl: string,
     private readonly fields: Fields,
     private readonly renderer: WebGLRenderer,
-    private readonly overrides: Override[] = [],
     private readonly reach: Reach = QUALITY,
   ) {
     this.worker.onmessage = ({ data }: MessageEvent<DecodeReply>) => {
@@ -113,7 +112,7 @@ export class TileStreamer {
   private request(id: string, file: string) {
     if (this.inFlight.has(id) || performance.now() < (this.retryAt.get(id) ?? 0)) return
     this.inFlight.add(id)
-    this.send({ id, overrides: this.overrides, url: new URL(`${file}?v=${this.manifest.rev}`, this.baseUrl).href })
+    this.send({ id, url: new URL(`${file}?v=${this.manifest.rev}`, this.baseUrl).href })
   }
 
   private send(message: DecodeRequest) { this.worker.postMessage(message) }
@@ -184,7 +183,7 @@ export class TileStreamer {
 
 const asFile = ({ tile: { id } }: { tile: TileRef }) => ({ id, file: `${id}.bin` })
 
-function geometryOf(data: DecodedMesh) {
+export function geometryOf(data: DecodedMesh) {
   const geometry = new BufferGeometry()
   const pos = new BufferAttribute(data.pos, 4)
   geometry.setAttribute('position', pos)

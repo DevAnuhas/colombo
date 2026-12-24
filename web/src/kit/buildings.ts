@@ -43,7 +43,7 @@ function area(r: Float64Array) {
 }
 
 /** Ring moved inwards by d (outwards when negative), mitred at the corners. */
-function inset(r: Float64Array, d: number) {
+export function inset(r: Float64Array, d: number) {
   const n = r.length / 2, out = new Float64Array(r.length)
   for (let i = 0; i < n; i++) {
     const p = (i + n - 1) % n, q = (i + 1) % n

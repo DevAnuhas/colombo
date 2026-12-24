@@ -132,19 +132,20 @@ const visit = async (x, z, degrees) => {
   await settled()
   await page.waitForTimeout(500)
 }
-// Hold full throttle at an obstacle whose x is known from the source data, and keep pushing after the hit.
-const ram = async (kind, x, z, degrees, obstacle) => {
+// Hold full throttle at an obstacle whose line is known from the source data, and keep pushing after the hit. Neither line
+// runs with the grid, so it scrapes along while it pushes: what counts is how far off the line it stays.
+const ram = async (kind, x, z, degrees, [ax, az, bx, bz]) => {
   await visit(x, z, degrees)
   await page.keyboard.down('KeyW')
   await page.waitForFunction(() => window.sim.lastHit, null, { timeout: 15_000 }).catch(() => {})
   await page.waitForTimeout(2000)
-  const { x: end, lastHit } = await sim()
+  const end = await sim(), { lastHit } = end, off = (at) => ((bx - ax) * (at.z - az) - (bz - az) * (at.x - ax)) / Math.hypot(bx - ax, bz - az)
   await page.keyboard.up('KeyW')
-  const gap = Math.sign(obstacle - x) * (obstacle - end)
-  check(lastHit === kind && gap > 0 && gap < 3, `full throttle into ${kind}: hit ${lastHit}, held ${gap.toFixed(1)} m short of it`)
+  const gap = Math.sign(off({ x, z })) * off(end)
+  check(lastHit === kind && gap > 0.5 && gap < 3, `full throttle into ${kind}: hit ${lastHit}, held ${gap.toFixed(1)} m short of it`)
 }
-await ram('water', -60, 260, 270, -98.4) // Galle Face Green into the Indian Ocean
-await ram('building', -90, -51, 90, -61.1) // One Galle Face mall, west facade
+await ram('water', -60, 260, 270, [-91.9, 280.6, -130.3, 159.5]) // Galle Face Green into the Indian Ocean
+await ram('building', -90, -51, 90, [-51.3, -21.1, -76.1, -97.1]) // One Galle Face mall, west facade
 
 // Framed views: the player waits nearby so the right tiles are loaded, the camera is placed by hand.
 await page.addStyleTag({ content: '#hud { display: none !important }' })

@@ -72,7 +72,7 @@ export class Traffic {
   /** Ways a kind can take without ever running out of road, and places along them. */
   private readonly routes: { open: Set<string>; spots: { way: Way; s: number; x: number; z: number }[] }[]
   private readonly cells = new Map<number, Disc[]>()
-  private readonly random: () => number
+  private random: () => number
   private readonly frustum = new Frustum()
   private readonly sphere = new Sphere(new Vector3(), 6)
   private readonly view = new Matrix4()
@@ -145,9 +145,13 @@ export class Traffic {
     this.draw(player, camera)
   }
 
-  /** Start over around a player who has jumped somewhere else. */
-  restart() {
+  /** Start over around a player who has jumped somewhere else. The same seed brings the same traffic. */
+  restart(seed?: number) {
     for (const car of this.cars) if (car.live) this.retire(car)
+    if (seed !== undefined) {
+      this.random = random(seed)
+      this.now = 0
+    }
     this.opened = this.now
   }
 

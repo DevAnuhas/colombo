@@ -71,16 +71,18 @@ export class Sandbox {
     const { x, z, heading, speed, steer, braking } = this.player
     return this.kind ? { kind: this.kind, color: this.color, x, z, heading, speed, steer, braking } : null
   }
-  teleport(x: number, z: number, heading?: number) {
+  /** With a seed, the same traffic and people turn up every time. */
+  teleport(x: number, z: number, heading?: number, seed?: number) {
     this.air = this.vy = this.honk = this.pavement = 0
     const local = !this.kind && distance(this.player, { x, z }) < 250
     this.player.teleport(x, z, heading)
     if (local) return
-    this.traffic.restart()
+    this.traffic.restart(seed)
     this.previous.clear()
     this.traffic.detailed.clear()
     this.collision.movers = []
-    this.crowd.reset()
+    this.crowd.reset(seed)
+    if (seed !== undefined) this.vehicles.rest()
     this.scooter = false
     this.parked.length = 0
   }

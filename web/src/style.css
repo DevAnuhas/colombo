@@ -172,3 +172,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: non
   .hint { transition: none; }
   .pedals [data-down] { scale: none; }
 }
+
+/* ?trailer=1: nothing but the picture */
+.trailer #hud { display: none; }
+.trailer #view { transition: none; cursor: none; }

@@ -20,6 +20,7 @@ export class Graphics {
   private slow = 0
   private frame = 0
   private skipped = false
+  private pinned = false
 
   constructor(
     private renderer: WebGLRenderer,
@@ -38,6 +39,14 @@ export class Graphics {
   next() {
     this.quality = levels[(levels.indexOf(this.quality) + 1) % levels.length]
     this.apply()
+  }
+  /** Hold High at one sharpness whatever the frame rate, and draw the mirror afresh for every frame. */
+  pin(ratio: number) {
+    this.quality = 'High'
+    this.apply()
+    this.pinned = true
+    this.ratio = ratio
+    this.resize()
   }
   private apply() {
     this.ratio = Math.min(devicePixelRatio, caps[this.quality])
@@ -63,13 +72,13 @@ export class Graphics {
   }
   draw(dt: number, ready: boolean, reflect: () => void) {
     const cheap = this.quality === 'Low' || this.skipped
-    if (this.frame++ % (cheap ? 4 : this.quality === 'High' ? 2 : 3) === 0) reflect()
+    if (this.pinned || this.frame++ % (cheap ? 4 : this.quality === 'High' ? 2 : 3) === 0) reflect()
     if (cheap) this.renderer.render(this.scene, this.camera)
     else {
       this.bloom.threshold = 1.75 - this.light.night * 0.92
       this.composer.render(dt)
     }
-    if (document.hidden || !ready) {
+    if (document.hidden || !ready || this.pinned) {
       this.elapsed = this.frames = 0
       return
     }

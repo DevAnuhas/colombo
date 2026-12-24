@@ -66,10 +66,13 @@ vec3 skyColor(vec3 d) {
 }
 `
 
-/** Haze thickens with distance and thins with height, so tower tops stay clearer than the streets below them. */
+/**
+ * Haze thickens with distance and thins with height, so tower tops stay clearer than the streets below them. It lies low:
+ * an eye far above the rooftops looks down through less of it.
+ */
 const HAZE = /* glsl */ `
 float hazeAmount(float dist, float height) {
-  float thin = mix(1.0, 0.62, smoothstep(0.0, 320.0, height));
+  float thin = mix(1.0, 0.62, smoothstep(0.0, 320.0, height)) * mix(1.0, 0.3, smoothstep(60.0, 500.0, cameraPosition.y));
   return 1.0 - exp(-pow(dist * 0.00046 * thin, 1.45));
 }
 `
@@ -83,6 +86,9 @@ export function installHaze() {
   ShaderChunk.fog_vertex = '#ifdef USE_FOG\nvFogRay = mvPosition.xyz * mat3(viewMatrix);\n#endif'
   ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG\nvarying vec3 vFogRay;\n${SKY}${HAZE}\n#endif`
   ShaderChunk.fog_fragment = ''
+  // A window that mirrors the sun can come out thousands of times brighter than white, and bloom would spread that one pixel
+  // over half the screen. Nothing needs to outshine the sun's own disc.
+  ShaderChunk.opaque_fragment += '\ngl_FragColor.rgb = min(gl_FragColor.rgb, vec3(16.0));\n'
   ShaderChunk.opaque_fragment += /* glsl */ `
 #ifdef USE_FOG
   gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeColor(vFogRay), hazeAmount(length(vFogRay), cameraPosition.y + vFogRay.y));

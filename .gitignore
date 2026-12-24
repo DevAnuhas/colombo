@@ -2,6 +2,7 @@
 data/
 refs/
 tester/out/
+/trailer*.mp4
 dist/
 node_modules/
 .vercel/

@@ -5,14 +5,22 @@ import type { Fields } from '../world/surfaces'
 import { MIRRORED } from '../world/water'
 import type { DecodedMesh, DecodedTile, DecodeReply, DecodeRequest, Manifest, MeshKind, Override, TileRef } from './format'
 
-const LOAD_RADIUS = QUALITY.tiles // metres from the player to the nearest edge of a tile
-const MAX_TILES = QUALITY.maxTiles // a full radius is about three quarters of this; the rest is the LRU tail
 const MAX_IN_FLIGHT = 6
 const ATTACH_PER_FRAME = 2 // GPU uploads happen on attach, so spread them out
 const RETRY_MS = 4000
 const FIRST = 12 // tiles around the player that load before the backdrop does
-const RELIEF_IN = QUALITY.relief // ledges, awnings, kerbs and railings are built inside this distance...
-const RELIEF_OUT = RELIEF_IN + 90 // ...and dropped beyond this one
+const RELIEF_SLACK = 90 // metres past `relief` before close-up detail is dropped again
+
+export interface Reach {
+  /** Metres from the player to the nearest edge of a tile. */
+  tiles: number
+  /** A full radius is about three quarters of this; the rest is the LRU tail. */
+  maxTiles: number
+  /** Ledges, awnings, kerbs and railings are built inside this distance. */
+  relief: number
+}
+/** The whole grid with all its detail, for a camera that jumps across town. */
+export const EVERYTHING: Reach = { tiles: Infinity, maxTiles: Infinity, relief: Infinity }
 
 export class TileStreamer {
   /** Insertion order is recency: the first entry is the least recently needed tile. */
@@ -24,6 +32,7 @@ export class TileStreamer {
   /** Tiles whose close-up detail is asked for or attached. */
   private readonly relief = new Set<string>()
   private readonly carved: { id: string; mesh: DecodedMesh }[] = []
+  private carving = 0
   private wanted = new Set<string>()
   /** What stays loaded wherever the player goes: the skyline, the coast and the city beyond the grid. */
   private readonly resident: { id: string; file: string }[]
@@ -39,11 +48,15 @@ export class TileStreamer {
     private readonly fields: Fields,
     private readonly renderer: WebGLRenderer,
     private readonly overrides: Override[] = [],
+    private readonly reach: Reach = QUALITY,
   ) {
     this.worker.onmessage = ({ data }: MessageEvent<DecodeReply>) => {
       this.inFlight.delete(data.id)
       if ('tile' in data) return void this.arrived.push(data)
-      if ('relief' in data) return void (data.relief && this.carved.push({ id: data.id, mesh: data.relief }))
+      if ('relief' in data) {
+        this.carving--
+        return void (data.relief && this.carved.push({ id: data.id, mesh: data.relief }))
+      }
       console.error(`tile ${data.id} failed: ${data.error}`)
       this.retryAt.set(data.id, performance.now() + RETRY_MS)
     }
@@ -53,13 +66,16 @@ export class TileStreamer {
   get loadedCount() { return this.loaded.size - this.resident.filter(({ id }) => this.loaded.has(id)).length }
   get pendingCount() { return [...this.wanted, ...this.resident.map(({ id }) => id)].filter((id) => !this.loaded.has(id)).length }
 
+  /** Nothing left to load, build or attach, close-up detail included. */
+  get settled() { return !this.pendingCount && !this.carving && !this.carved.length }
+
   /** True once the ground and walls exist here and up to `around` metres away, so it is safe to drive. */
   covers(x: number, z: number, around = 0) { return this.manifest.tiles.every((tile) => this.loaded.has(tile.id) || this.distance(tile, x, z) > around) }
 
   update(x: number, z: number) {
     const near = this.manifest.tiles
       .map((tile) => ({ tile, distance: this.distance(tile, x, z) }))
-      .filter((t) => t.distance < LOAD_RADIUS)
+      .filter((t) => t.distance < this.reach.tiles)
       .sort((a, b) => a.distance - b.distance)
     this.wanted = new Set(near.map((t) => t.tile.id))
 
@@ -75,13 +91,14 @@ export class TileStreamer {
       if (!this.loaded.has(id) && !this.arrived.some((a) => a.id === id)) this.request(id, file)
     }
     for (const { tile: { id }, distance } of near) {
-      if (distance < RELIEF_IN && this.loaded.has(id) && !this.relief.has(id)) {
+      if (distance < this.reach.relief && this.loaded.has(id) && !this.relief.has(id)) {
         this.relief.add(id)
+        this.carving++
         this.send({ id, relief: true })
-      } else if (distance > RELIEF_OUT && this.relief.delete(id)) this.drop(id, 'relief')
+      } else if (distance > this.reach.relief + RELIEF_SLACK && this.relief.delete(id)) this.drop(id, 'relief')
     }
     for (const id of this.loaded.keys()) {
-      if (this.loaded.size <= MAX_TILES + this.resident.length) break
+      if (this.loaded.size <= this.reach.maxTiles + this.resident.length) break
       if (id.startsWith('t_') && !this.wanted.has(id)) this.evict(id)
     }
   }

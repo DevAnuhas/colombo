@@ -12,7 +12,8 @@
     "check": "tsc -p web",
     "soak": "node tester/soak.mjs",
     "verify:game": "node tester/sandbox.mjs",
-    "verify": "node tester/verify.mjs"
+    "verify": "node tester/verify.mjs",
+    "record-trailer": "pnpm build && node scripts/record-trailer.mjs"
   },
   "dependencies": {
     "fflate": "0.8.4",

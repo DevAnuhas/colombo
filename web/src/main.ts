@@ -12,7 +12,7 @@ import { furnish } from './street/props'
 import { loadScene } from './street/scene'
 import { Traffic } from './street/Traffic'
 import { plantTrees } from './street/vegetation'
-import { TileStreamer } from './tiles/TileStreamer'
+import { EVERYTHING, TileStreamer } from './tiles/TileStreamer'
 import type { Manifest } from './tiles/format'
 import { createMinimap } from './ui/Minimap'
 import { installHaze } from './world/atmosphere'
@@ -23,6 +23,8 @@ import { createLibrary } from './world/textures'
 
 const STEP = 1 / 60
 const MAX_CATCH_UP = 0.25 // seconds of simulation per frame, so a stall slows time instead of teleporting
+const TRAILER = new URLSearchParams(location.search).get('trailer') === '1' // the filmed tour in trailer/, without any controls
+if (TRAILER) document.documentElement.classList.add('trailer')
 
 async function start() {
   const tilesUrl = new URL('tiles/', document.baseURI).href
@@ -53,7 +55,7 @@ async function start() {
   const fields = new Fields(manifest)
   renderer.initTexture(fields.texture)
   const { tiles: materials, water } = createMaterials(library, fields)
-  const streamer = new TileStreamer(scene, manifest, materials, collision, tilesUrl, fields, renderer, assets.overrides)
+  const streamer = new TileStreamer(scene, manifest, materials, collision, tilesUrl, fields, renderer, assets.overrides, TRAILER ? EVERYTHING : undefined)
   addHeroes(scene, manifest, assets.replaced)
   dressCoast(scene, street)
   const plants = plantTrees(scene, street, collision)
@@ -61,6 +63,16 @@ async function start() {
   const traffic = new Traffic(scene, street, collision, (x, z) => fields.rise(x, z))
 
   const game = new Sandbox(scene, street, manifest, traffic, fields, collision, assets)
+  const paint = (seconds: number, dt: number, ready: boolean) => {
+    for (const s of scatters) s.update(camera)
+    plants.time.value = water.material.uniforms.time.value = seconds
+    renderer.info.reset()
+    graphics.draw(dt, ready, () => water.reflect(renderer, scene, camera, streamer.water))
+  }
+  if (TRAILER) {
+    const { roll } = await import('./trailer/Trailer')
+    return roll({ renderer, camera, streamer, sky, graphics, game, paint })
+  }
   const vehicle = game.player,
     chase = new Chase(canvas, camera, collision, fields)
   let waiting = true
@@ -117,8 +129,6 @@ async function start() {
     camera.updateMatrixWorld()
     sky.update(dt, camera.position)
     if (!waiting) game.update(dt, now / 1000, camera, sky.night)
-    for (const s of scatters) s.update(camera)
-    plants.time.value = water.material.uniforms.time.value = now / 1000
     hud.speed(vehicle.speed)
     controls.update()
     minimap.update(vehicle.x, vehicle.z, vehicle.heading, game.jobs.route, game.police.patrols)
@@ -126,8 +136,7 @@ async function start() {
       looked = 0.3
       hud.near(placeNear(places, vehicle.x, vehicle.z))
     }
-    renderer.info.reset()
-    graphics.draw(dt, !waiting, () => water.reflect(renderer, scene, camera, streamer.water))
+    paint(now / 1000, dt, !waiting)
   })
 
   // Normal play exposes state only. The browser tests position the scene to
@@ -268,5 +277,6 @@ declare global {
 
 start().catch((error: Error) => {
   console.error(error)
+  document.documentElement.classList.remove('trailer') // or nobody would see the message
   hud.fail(error.message)
 })

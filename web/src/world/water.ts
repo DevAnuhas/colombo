@@ -1,6 +1,6 @@
 /** Ocean and lake: rippled normals, a planar mirror of the skyline, Fresnel sheen, sun glitter and surf. */
 import {
-  DataTexture, Frustum, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, NoColorSpace, PerspectiveCamera, Plane, RepeatWrapping, RGBAFormat,
+  DataTexture, Frustum, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, MathUtils, Matrix4, NoColorSpace, PerspectiveCamera, Plane, RepeatWrapping, RGBAFormat,
   ShaderMaterial, Vector3, Vector4, WebGLRenderTarget, type IUniform, type Mesh, type Scene, type WebGLRenderer,
 } from 'three'
 import { QUALITY } from '../quality'
@@ -151,7 +151,7 @@ export function createWater(tFields: IUniform, uFields: IUniform) {
         const s = m.geometry.boundingSphere!, k = m.matrixWorld.elements
         return Math.hypot(s.center.x * k[0] + k[12] - camera.position.x, s.center.z * k[0] + k[14] - camera.position.z) - s.radius * k[0] < MIRROR_RANGE && frustum.intersectsObject(m)
       })
-      material.uniforms.uMirror.value = near ? 1 : 0
+      material.uniforms.uMirror.value = near ? MathUtils.clamp(2.5 - camera.position.y / 200, 0, 1) : 0 // from high up it covers too little of the water
       if (!near) return
       camera.getWorldDirection(forward)
       eye.position.set(camera.position.x, 2 * WATER_Y - camera.position.y, camera.position.z)

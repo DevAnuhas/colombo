@@ -1,20 +1,16 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+# Colombo 3D
 
-# colombo
+Drive a tuk-tuk around central Colombo in your browser. The streets and buildings come from open map data, and there is
+nothing to install.
 
-Explore central Colombo on foot or by vehicle, earn LKR from fares and checkpoint runs, and evade police patrols. Static files only: an offline pipeline bakes
-OpenStreetMap and Overture Maps into 250 m binary tiles, and a Three.js app streams them.
+**[Play it at colombo-3d.vercel.app](https://colombo-3d.vercel.app)**, on a computer or a phone.
 
-Covered so far: Fort, Galle Face, Beira Lake, Slave Island, Pettah and the Lotus Tower (3 x 3 km, 144 tiles).
+https://github.com/user-attachments/assets/05015a07-26fd-4a71-a2cc-4147d4558fa7
 
-## Run it
+The map covers 3 x 3 km: Fort, Galle Face, Beira Lake, Slave Island, Pettah and the Lotus Tower. Pick up fares, race the
+clock down the coast, get out and walk, or take a police car and see how long you last.
 
-Needs Node 24 and pnpm. The tiles are in the repo.
-
-```sh
-pnpm install
-pnpm dev
-```
+## Controls
 
 | Action | Keyboard | Touch |
 | --- | --- | --- |
@@ -29,17 +25,20 @@ pnpm dev
 | Tuk-Tuk Hustle / Checkpoint Run | M / G | Hustle / Run |
 | Reset to the Galle Face start | R | Reset arrow |
 
-Stop at the turquoise markers in a tuk-tuk to collect and deliver passengers. The timed run starts at the first amber marker
-on Galle Road and continues via Station Road onto a narrow drivable stretch of the coarser Marine Drive outskirts.
-Select a job again to cancel. Reset clears pursuit and jobs. Earnings last for the current page session.
-When wanted, leave the police cones on the radar and stay out of sight until the countdown ends.
+- **Tuk-Tuk Hustle**: stop at the turquoise markers in a tuk-tuk to collect and drop off passengers.
+- **Checkpoint Run**: a timed drive from the first amber marker on Galle Road, via Station Road, to a narrow stretch of Marine Drive.
+- **Wanted**: leave the police cones on the radar and stay out of sight until the countdown ends.
 
-Landmark pins help you navigate. Reach each destination on foot or by vehicle.
-See the [asset guide](web/public/assets/README.md) for optional GLB models and texture credits.
+Select a job again to cancel it. Reset clears jobs and pursuit. Earnings last until you close the page.
 
-To change the map itself, `pnpm tiles` also needs [uv](https://docs.astral.sh/uv/) and
-[osmium-tool](https://osmcode.org/osmium-tool/) (`brew install osmium-tool`). It downloads about 140 MB once and rewrites
-`web/public/tiles`; the same sources give the same bytes, so commit whatever changed.
+## Run it locally
+
+Needs Node 24 and pnpm. The map tiles are in the repo.
+
+```sh
+pnpm install
+pnpm dev
+```
 
 | Command | What it does |
 | --- | --- |
@@ -48,7 +47,16 @@ To change the map itself, `pnpm tiles` also needs [uv](https://docs.astral.sh/uv
 | `pnpm check` | Type check |
 | `pnpm verify [url]` | Headless drive against a running server, at desktop and phone size: streaming, traffic, collision, landmark streets and disabled fast travel, minimap, thumb controls, frame rate, console errors, screenshots in `tester/out/`. For real numbers point it at `pnpm build && pnpm preview`, not the dev server |
 | `pnpm verify:game [url]` | Playwright sandbox checks on desktop and mobile. Defaults to the production preview at port 4173. Includes both jobs, wanted stars, controls, FPS and four screenshots in `tester/out/` |
+| `pnpm record-trailer` | Films `?trailer=1` of a fresh build into `trailer.mp4`: 16 s, 1080p, under 20 MB, ready for X. Fails on any page error. Takes about two minutes and needs [ffmpeg](https://ffmpeg.org) |
 | `pnpm soak [traffic\|drives\|bridges]` | No browser: 150 minutes of traffic checked for overlaps and jams, 1,500 random drives checked for a wedged tuk-tuk, then every lane over a raised bridge checked for bumps and obstacles. Takes a few minutes |
+
+### Change the map
+
+`pnpm tiles` rebuilds the map. It also needs [uv](https://docs.astral.sh/uv/) and
+[osmium-tool](https://osmcode.org/osmium-tool/) (`brew install osmium-tool`). It downloads about 140 MB once and rewrites
+`web/public/tiles`; the same sources give the same bytes, so commit whatever changed.
+
+The [asset guide](web/public/assets/README.md) covers optional GLB models and texture credits.
 
 ## Deploy
 
@@ -58,6 +66,9 @@ tiles and scripts for a year, which is safe because every tile address carries t
 works too: serve `web/dist`.
 
 ## How it fits together
+
+Static files only: an offline pipeline bakes OpenStreetMap and Overture Maps into 144 binary tiles of 250 m, and a Three.js
+app streams them.
 
 - `pipeline/` runs in order: `fetch.sh`, `01_extract`, `02_merge_buildings`, `03_heights`, `05_roads_water`, `06_street_life`, `07_outskirts`, `08_tile`. Gaps in the numbers are later phases.
 - Coordinates are metres from 6.9270, 79.8450: x east, y up, z south.
@@ -71,6 +82,7 @@ works too: serve `web/dist`.
 - Landmark pins and starting spots are in `web/src/places.ts`. The minimap is drawn from the street data the traffic uses.
 - `web/src/game/` owns player movement, the camera, jobs, routes, pedestrians, police, the game HUD and Web Audio.
 - `web/src/render/` handles articulated models, HDR environments, two shadow cascades, lights and adaptive bloom. Touch devices start on Medium. Low bypasses the HDR post-processing pass.
+- `web/src/trailer/` is the filmed tour behind `?trailer=1`: four scripted shots in `shots.ts`, no controls. `window.__stepTrailer(frame, fps)` draws any one frame, always the same way, once `window.__trailerReady` is true.
 - Buildings of 45 m or more live in `base.bin`, which is always loaded, so the skyline never pops. Each building is drawn from exactly one file.
 - The tile layout is documented at the top of `pipeline/08_tile.mjs`.
 - `window.sim` exposes mode, vehicle, LKR, mission, waypoint, route, wantedStars, patrols, timeOfDay, graphicsQuality, loadedGlbs, fps and streaming metrics. Only the `?test=1` inspection mode provides `teleport(x, z, heading)` to inspect a location and `look(from, to, fov)` to pin the camera. Call `look()` to resume following.

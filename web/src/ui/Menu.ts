@@ -211,7 +211,7 @@ export function createMenu(game: Sandbox, city: CityMap, sky: Lighting, graphics
       <h3>The police</h3><p>Someone has to see what you did and phone it in. If they do, you get stars. One or two and officers try to arrest you, from three on they shoot. Get out of their sight and the stars flash. Stay hidden until they are gone.</p></div>`
   }
   const about = () => {
-    pane.innerHTML = `<div class="scroll"><h3>Credits</h3><p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>, <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noreferrer">Overture Maps</a>, Google, Microsoft. <a href="./credits.html" target="_blank">Models and more</a></p><p>Vehicles build on models by Hariharan, Daniel Zhabotinsky, ProPolyModels, own.guest, idth006 and Silas6. People are by Quaternius. The typeface is Archivo by Omnibus-Type.</p></div>`
+    pane.innerHTML = `<div class="scroll"><h3>Credits</h3><p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>, <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noreferrer">Overture Maps</a>, Google, Microsoft. <a href="./credits.html" target="_blank">Models, sounds and more</a></p><p>Vehicles build on models by Hariharan, Daniel Zhabotinsky, ProPolyModels, own.guest, idth006 and Silas6. People are by Quaternius. The typeface is Archivo by Omnibus-Type.</p></div>`
   }
   const sum = () => { const { cash, bank } = save.progress; el('.sum').innerHTML = `<span>Bank LKR ${bank.toLocaleString('en-US')}</span><span>Cash LKR ${cash.toLocaleString('en-US')}</span>` }
   const views: Record<Tab, () => void> = { Map: map, Jobs: jobs, Settings: options, Controls: controls, Credits: about }
@@ -225,6 +225,7 @@ export function createMenu(game: Sandbox, city: CityMap, sky: Lighting, graphics
     box.dataset.mode = next
     document.documentElement.classList.add('paused')
     if (next === 'title') return
+    game.sound.hush()
     sum()
     views[tab]()
     for (const b of box.querySelectorAll<HTMLElement>('.pause nav button')) b.ariaCurrent = b.dataset.go === tab ? 'page' : null

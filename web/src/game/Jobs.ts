@@ -243,7 +243,7 @@ export class Jobs {
       folk.remove(person)
       this.person = undefined
       this.aboard = person.as
-      game.sound.play('door')
+      game.sound.play('step', 1.4) // a tuk-tuk has no doors
       const choices = stops.map(([name, x, z]) => ({ name, ...game.roads.kerb({ x, z }) })).filter((s) => distance(s, tuk) > 320 && distance(s, tuk) < 1500)
       const goal = choices[Math.floor(Math.random() * choices.length)], path = game.roads.route(tuk, goal)
       let long = 0
@@ -287,7 +287,7 @@ export class Jobs {
     if (runs) { who.mood = 'flee'; who.from = tuk }
     this.aboard = null
     this.target = undefined
-    this.game.sound.play('door')
+    this.game.sound.play('step', 1.4) // a tuk-tuk has no doors
   }
 
   // --- The race ----------------------------------------------------------------------------------------------------

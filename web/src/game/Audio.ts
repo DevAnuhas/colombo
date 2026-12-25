@@ -1,136 +1,210 @@
-import { handling } from './Handling'
-import type { Motor } from './Motors'
+import index from '../sounds/index.json'
+import { Engine, glide } from './Engine'
+import { hasDoors, type Kind } from './Handling'
 
-export type Noise = 'shot' | 'far shot' | 'click' | 'reload' | 'punch' | 'swing' | 'crash' | 'boom' | 'cash' | 'pass' | 'fail' | 'tick' | 'go' | 'step' | 'door' | 'hurt'
-interface Scene { car: Motor | null; throttle: number; honk: boolean; /** How close the nearest siren is, 0 to 1. */ siren: number; coastal: boolean; muted: boolean; volume: number }
+type Take = keyof typeof index.takes
+type Tune = 'click' | 'swing' | 'cash' | 'pass' | 'fail' | 'tick' | 'go'
+export type Noise = Take | Tune
+interface Spot { x: number; z: number }
+interface Running extends Spot { id: number; kind: Kind; speed: number }
+export interface Scene {
+  car: { kind: Kind; speed: number; sliding?: boolean } | null
+  throttle: number
+  /** Whose horn is heard, and where, unless it is the player's own. */
+  horn: { kind: Kind; at?: Spot } | null
+  /** How close the nearest siren is, 0 to 1. */
+  siren: number
+  coastal: boolean
+  /** Where the camera is and which way it looks. */
+  ear: Spot & { heading: number }
+  others: readonly Running[]
+}
 
-/** All sources run through one user-gesture-unlocked graph. Gains ramp to avoid clicks. */
-function synth(ctx: AudioContext) {
-  const output = ctx.createGain(), limit = ctx.createDynamicsCompressor()
-  output.gain.value = 0
-  output.connect(limit).connect(ctx.destination)
-  const tone = (type: OscillatorType, frequency: number, cutoff?: number) => {
-    const osc = ctx.createOscillator(),
-      level = ctx.createGain()
-    osc.frequency.value = frequency
-    osc.type = type
-    level.gain.value = 0
-    let filter: BiquadFilterNode | undefined
-    if (cutoff) {
-      filter = ctx.createBiquadFilter()
-      filter.type = 'lowpass'
-      filter.frequency.value = cutoff
-      osc.connect(filter).connect(level)
-    } else osc.connect(level)
-    level.connect(output)
-    osc.start()
-    return { hz: osc.frequency, volume: level.gain, cutoff: filter?.frequency }
-  }
-  const motor = tone('sawtooth', 46, 300), exhaust = tone('square', 23, 180), whine = tone('triangle', 92),
-    horn = [tone('square', 394, 2400), tone('sawtooth', 496, 2400)],
-    siren = tone('triangle', 690)
-  const noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate)
-  const samples = noise.getChannelData(0)
-  for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1
-  const hiss = (type: BiquadFilterType, hz: number, q = 1) => {
-    const source = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), gain = ctx.createGain()
-    source.loop = true
-    source.buffer = noise
-    filter.type = type
-    filter.frequency.value = hz
-    filter.Q.value = q
-    gain.gain.value = 0
-    source.connect(filter).connect(gain).connect(output)
+const files = import.meta.glob<string>('../sounds/*.mp3', { query: '?url', import: 'default', eager: true })
+const AROUND = 8, HEARD = 75 // other engines, and metres
+/** How loud each take is, how much one may differ from the next, and at how many metres it is half as loud. */
+const mixed: Record<Take, [volume: number, vary: number, reach?: number]> = {
+  crash: [0.95, 0.12, 16], bump: [0.6, 0.15, 14], glass: [0.4, 0.1, 14], shot: [1, 0.05, 28], reload: [0.4, 0.02], boom: [1.4, 0.08, 45], door: [0.5, 0.06], open: [0.35, 0.06],
+  punch: [0.7, 0.12], step: [0.13, 0.12], man: [0.65, 0.07], woman: [0.55, 0.06], gasp: [0.4, 0.06], hurt: [0.55, 0.08],
+}
+const voices: Take[] = ['man', 'woman', 'gasp']
+
+/** Everything there is to hear. Works on an offline context too, which is how tester/sound.mjs listens to it. */
+export class Mixer {
+  private readonly out: GainNode
+  private readonly tapes = new Map<string, AudioBuffer>()
+  private readonly rings: Record<string, { gain: GainNode; source: AudioBufferSourceNode }> = {}
+  private readonly noise: AudioBuffer
+  private readonly wind: GainNode
+  /** Every engine is here. One built any sooner would miss some of its tapes for good. */
+  private ready = false
+  private mine?: Engine
+  private readonly around = new Map<number, Engine>()
+  private readonly last: Partial<Record<Take, number>> = {}
+  private cries: number[] = []
+  private ear: Scene['ear'] = { x: 0, z: 0, heading: 0 }
+  constructor(private readonly ctx: AudioContext | OfflineAudioContext) {
+    this.out = new GainNode(ctx, { gain: 0 })
+    this.out.connect(new DynamicsCompressorNode(ctx, { threshold: -14, ratio: 5, attack: 0.004, release: 0.18 })).connect(ctx.destination)
+    this.noise = new AudioBuffer({ length: ctx.sampleRate * 2, sampleRate: ctx.sampleRate })
+    const samples = this.noise.getChannelData(0)
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1
+    this.wind = new GainNode(ctx, { gain: 0 })
+    const source = new AudioBufferSourceNode(ctx, { buffer: this.noise, loop: true })
+    source.connect(new BiquadFilterNode(ctx, { type: 'bandpass', frequency: 480, Q: 0.6 })).connect(this.wind).connect(this.out)
     source.start()
-    return { hz: filter.frequency, volume: gain.gain }
   }
-  const surf = hiss('lowpass', 340), tyres = hiss('bandpass', 1150, 5), wind = hiss('bandpass', 500, 0.6)
+  /** Engines first, so that driving off is never silent for long. */
+  async load() {
+    const fetched = (names: string[]) => {
+      const next = async () => {
+        for (let path; (path = names.shift()); ) {
+          const tape = await fetch(files[path]).then((r) => r.arrayBuffer()).then((b) => this.ctx.decodeAudioData(b))
+          this.tapes.set(path.slice(path.lastIndexOf('/') + 1, -4), tape)
+        }
+      }
+      return Promise.all(Array.from({ length: 8 }, next))
+    }
+    const names = Object.keys(files), engine = (name: string) => /-(on|off)-/.test(name)
+    await fetched(names.filter(engine))
+    this.ready = true
+    await fetched(names.filter((name) => !engine(name)))
+    for (const [name, seconds] of Object.entries(index.rings)) {
+      const source = new AudioBufferSourceNode(this.ctx, { buffer: this.tapes.get(name), loop: true, loopStart: index.edge, loopEnd: index.edge + seconds }), gain = new GainNode(this.ctx, { gain: 0 })
+      source.connect(gain).connect(this.out)
+      source.start(0, index.edge)
+      this.rings[name] = { gain, source }
+    }
+  }
+  private ring(name: keyof typeof index.rings, volume: number, over = 0.06, rate = 1) {
+    const ring = this.rings[name]
+    if (!ring) return
+    glide(ring.gain.gain, volume, this.ctx.currentTime, over)
+    glide(ring.source.playbackRate, rate, this.ctx.currentTime)
+  }
+  private engine(kind: Kind, both: boolean) {
+    return new Engine(this.ctx, this.out, kind, (name) => this.tapes.get(name), both)
+  }
+  /** How something over there sounds from here. */
+  private hear(at: Spot, reach = 9) {
+    const dx = at.x - this.ear.x, dz = at.z - this.ear.z, far = Math.hypot(dx, dz), side = dx * Math.cos(this.ear.heading) + dz * Math.sin(this.ear.heading)
+    return { far, volume: 1 / (1 + (far / reach) ** 1.7), pan: (0.85 * side) / Math.max(5, far) }
+  }
 
-  /** One burst of noise or of a tone that dies away. */
-  const burst = (volume: number, seconds: number, filter: BiquadFilterType, from: number, to: number, delay = 0) => {
-    const t = ctx.currentTime + delay, source = ctx.createBufferSource(), shape = ctx.createBiquadFilter(), gain = ctx.createGain()
-    source.buffer = noise
-    shape.type = filter
+  update(dt: number, scene: Scene, volume: number) {
+    const { car, throttle, horn, siren, coastal, others } = scene, now = this.ctx.currentTime, pace = car ? Math.abs(car.speed) : 0
+    this.ear = scene.ear
+    glide(this.out.gain, volume, now, 0.05)
+    if (this.mine && this.mine.kind !== car?.kind) {
+      this.mine.stop()
+      this.mine = undefined
+    }
+    if (car && this.ready) (this.mine ??= this.engine(car.kind, true)).run(dt, car.speed, Math.abs(throttle))
+
+    // Whoever is heard already goes first, or two cars at the edge would keep swapping places.
+    const rank = (o: { c: Running; far: number }) => (this.around.has(o.c.id) ? o.far * 0.8 : o.far)
+    const near = this.ready ? others.map((c) => ({ c, ...this.hear(c) })).filter((o) => o.far < HEARD).sort((a, b) => rank(a) - rank(b)).slice(0, AROUND) : []
+    for (const [id, engine] of this.around)
+      if (!near.some((o) => o.c.id === id && o.c.kind === engine.kind)) {
+        engine.stop()
+        this.around.delete(id)
+      }
+    for (const { c, far, volume, pan } of near) {
+      let engine = this.around.get(c.id)
+      if (!engine) this.around.set(c.id, (engine = this.engine(c.kind, false)))
+      engine.run(dt, c.speed, c.speed > 1 ? 0.45 : 0, volume * 0.75, pan, far)
+    }
+
+    const toot = !horn ? '' : horn.kind === 'ctb-bus' ? 'horn-bus' : hasDoors(horn.kind) ? 'horn-car' : 'horn-tuktuk'
+    for (const name of ['horn-bus', 'horn-car', 'horn-tuktuk'] as const) this.ring(name, name === toot ? 0.5 * (horn!.at ? this.hear(horn!.at, 14).volume : 1) : 0, 0.012)
+    this.ring('skid', car?.sliding && pace > 3 ? Math.min(0.5, 0.2 + pace * 0.02) : 0, 0.06, 0.85 + Math.min(0.3, pace * 0.012))
+    this.ring('siren', siren * siren * 0.4)
+    this.ring('coast', coastal ? 0.55 : 0, 1.2)
+    this.ring('street', coastal ? 0.16 : 0.4, 1.2)
+    glide(this.wind.gain, Math.min(0.12, pace * pace * 0.00014), now)
+  }
+  hush() { glide(this.out.gain, 0, this.ctx.currentTime, 0.05) }
+
+  /** One take of a recording. Never the same one twice in a row, and never at quite the same pitch. */
+  private take(name: Take, volume: number, at?: Spot, delay = 0) {
+    const [loud, vary, reach] = mixed[name], count = index.takes[name], now = this.ctx.currentTime
+    if (voices.includes(name)) {
+      // A crowd that screams in step sounds like one person with an echo.
+      this.cries = this.cries.filter((t) => t > now - 1.6)
+      if (this.cries.length >= 4) return
+      delay += this.cries.length * 0.13 + Math.random() * 0.12
+      this.cries.push(now)
+    }
+    let n = Math.floor(Math.random() * count)
+    if (count > 1 && n === this.last[name]) n = (n + 1) % count
+    this.last[name] = n
+    const buffer = this.tapes.get(`${name}-${n}`)
+    if (!buffer) return
+    // An MP3 starts with a moment of silence that some browsers keep.
+    const first = buffer.getChannelData(0).findIndex((v) => Math.abs(v) > 0.015) / buffer.sampleRate
+    const heard = at && this.hear(at, reach), source = new AudioBufferSourceNode(this.ctx, { buffer, playbackRate: 1 + (Math.random() * 2 - 1) * vary })
+    source
+      .connect(new BiquadFilterNode(this.ctx, { type: 'lowpass', frequency: 17000 / (1 + (heard?.far ?? 0) / 14), Q: 0.3 }))
+      .connect(new GainNode(this.ctx, { gain: loud * volume * (heard?.volume ?? 1) }))
+      .connect(new StereoPannerNode(this.ctx, { pan: heard?.pan ?? 0 }))
+      .connect(this.out)
+    source.start(now + delay, Math.max(0, first - 0.002))
+  }
+  /** `at` is where it happens; without it, it is the player's own. */
+  play(noise: Noise, volume = 1, at?: Spot, delay = 0) {
+    if (noise === 'crash') {
+      // Steel first, then the body, then what falls off.
+      this.take('bump', Math.min(1, 0.4 + volume), at)
+      if (volume > 0.4) this.take('crash', volume, at)
+      if (volume > 0.65) this.take('glass', volume, at, 0.05)
+    } else if (noise in mixed) this.take(noise as Take, volume, at, delay)
+    else this.tunes[noise as Tune](volume)
+  }
+
+  private burst(volume: number, seconds: number, from: number, to: number) {
+    const t = this.ctx.currentTime, shape = new BiquadFilterNode(this.ctx, { type: 'bandpass' }), gain = new GainNode(this.ctx), source = new AudioBufferSourceNode(this.ctx, { buffer: this.noise })
     shape.frequency.setValueAtTime(from, t)
     shape.frequency.exponentialRampToValueAtTime(to, t + seconds)
     gain.gain.setValueAtTime(volume, t)
     gain.gain.exponentialRampToValueAtTime(0.001, t + seconds)
-    source.connect(shape).connect(gain).connect(output)
-    source.start(t, Math.random() * 2, seconds)
+    source.connect(shape).connect(gain).connect(this.out)
+    source.start(t, Math.random(), seconds)
   }
-  const note = (type: OscillatorType, volume: number, from: number, to: number, seconds: number, delay = 0) => {
-    const t = ctx.currentTime + delay, osc = ctx.createOscillator(), gain = ctx.createGain()
-    osc.type = type
-    osc.frequency.setValueAtTime(from, t)
-    osc.frequency.exponentialRampToValueAtTime(to, t + seconds)
+  private note(type: OscillatorType, volume: number, hz: number, seconds: number, delay = 0) {
+    const t = this.ctx.currentTime + delay, osc = new OscillatorNode(this.ctx, { type, frequency: hz }), gain = new GainNode(this.ctx, { gain: 0.0001 })
     gain.gain.setValueAtTime(0.0001, t)
     gain.gain.exponentialRampToValueAtTime(volume, t + 0.008)
     gain.gain.exponentialRampToValueAtTime(0.001, t + seconds)
-    osc.connect(gain).connect(output)
+    osc.connect(gain).connect(this.out)
     osc.start(t)
     osc.stop(t + seconds + 0.02)
   }
-  const noises: Record<Noise, (v: number) => void> = {
-    shot: (v) => { burst(1.1 * v, 0.32, 'lowpass', 7000, 260); note('sine', 0.9 * v, 190, 42, 0.16); burst(0.18 * v, 0.9, 'lowpass', 900, 120, 0.05) },
-    'far shot': (v) => { burst(0.5 * v, 0.4, 'lowpass', 1800, 160) },
-    click: (v) => note('square', 0.08 * v, 1900, 900, 0.03),
-    reload: (v) => { burst(0.18 * v, 0.05, 'bandpass', 2600, 1900); burst(0.24 * v, 0.06, 'bandpass', 1700, 2300, 0.75); burst(0.2 * v, 0.05, 'bandpass', 3200, 2200, 1.05) },
-    punch: (v) => { burst(0.55 * v, 0.1, 'lowpass', 900, 110); note('sine', 0.6 * v, 130, 50, 0.1) },
-    swing: (v) => burst(0.1 * v, 0.16, 'bandpass', 500, 1400),
-    crash: (v) => { burst(0.95 * v, 0.42, 'lowpass', 3400, 130); note('sine', 0.7 * v, 95, 34, 0.24); burst(0.3 * v, 0.5, 'highpass', 3200, 5200, 0.03) },
-    boom: (v) => { burst(1.6 * v, 1.7, 'lowpass', 1500, 40); note('sine', 1.4 * v, 85, 22, 1.1) },
-    cash: (v) => { note('triangle', 0.24 * v, 1320, 1320, 0.09); note('triangle', 0.28 * v, 1760, 1760, 0.22, 0.08) },
-    pass: (v) => [523, 659, 784, 1047].forEach((hz, i) => { note('triangle', 0.3 * v, hz, hz, 0.75, i * 0.13); note('sine', 0.2 * v, hz / 2, hz / 2, 0.9, i * 0.13) }),
-    fail: (v) => [392, 330, 262].forEach((hz, i) => note('sawtooth', 0.12 * v, hz, hz * 0.97, 0.7, i * 0.2)),
-    tick: (v) => note('square', 0.12 * v, 660, 660, 0.14),
-    go: (v) => note('square', 0.15 * v, 1320, 1320, 0.45),
-    step: (v) => burst(0.05 * v, 0.06, 'lowpass', 700, 200),
-    door: (v) => { burst(0.35 * v, 0.09, 'lowpass', 700, 130); note('sine', 0.3 * v, 105, 60, 0.09) },
-    hurt: (v) => burst(0.32 * v, 0.14, 'lowpass', 600, 90),
-  }
-
-  let revs = 0
-  return {
-    noises,
-    update({ car, throttle, honk, siren: near, coastal, muted, volume }: Scene) {
-      const now = ctx.currentTime,
-        ramp = (p: AudioParam, n: number, over = 0.045) => p.setTargetAtTime(n, now, over)
-      const pace = car ? Math.abs(car.speed) : 0, share = car ? pace / handling[car.kind].max : 0
-      // Five gears: the revs climb and drop back, and rise when the driver asks for more.
-      const gear = Math.min(4, Math.floor(share * 5.2)), within = Math.min(1, share * 5.2 - gear)
-      revs += ((car ? 0.18 + 0.5 * within + 0.06 * gear + (car.sliding ? 0.2 : 0) + Math.max(0, throttle) * 0.2 : 0) - revs) * 0.16
-      const low = car?.kind === 'ctb-bus' ? 24 : car?.kind === 'tuktuk' || car?.kind === 'scooter' ? 62 : 40, hz = low * (1 + revs * 3.1), load = car ? 0.45 + 0.55 * Math.abs(throttle) : 0
-      ramp(output.gain, muted ? 0 : 0.6 * volume)
-      ramp(motor.hz, hz)
-      ramp(exhaust.hz, hz * 0.5)
-      ramp(whine.hz, hz * 2.01)
-      ramp(motor.cutoff!, 190 + revs * 950 * load)
-      ramp(exhaust.cutoff!, 140 + revs * 420)
-      ramp(motor.volume, load * 0.14)
-      ramp(exhaust.volume, load * (low > 50 ? 0.13 : 0.09))
-      ramp(whine.volume, load * revs * 0.03)
-      for (const n of horn) ramp(n.volume, honk ? 0.13 : 0, 0.012)
-      ramp(siren.hz, 860 + 330 * Math.sin(now * 3.1))
-      ramp(siren.volume, near * near * 0.13)
-      ramp(tyres.volume, car?.sliding && pace > 3 ? 0.2 : 0, 0.06)
-      ramp(tyres.hz, 850 + pace * 16)
-      ramp(wind.volume, Math.min(0.1, pace * pace * 0.00013))
-      ramp(surf.hz, coastal ? 920 + 280 * Math.sin(now * 0.78) : 340)
-      ramp(surf.volume, coastal ? 0.12 + 0.04 * Math.sin(now * 0.78) : 0.085)
-    },
+  /** What the game itself says, as opposed to the city: these are meant to be tones. */
+  private readonly tunes: Record<Tune, (v: number) => void> = {
+    click: (v) => this.note('square', 0.08 * v, 1500, 0.03),
+    swing: (v) => this.burst(0.3 * v, 0.16, 500, 1400),
+    cash: (v) => { this.note('triangle', 0.24 * v, 1320, 0.09); this.note('triangle', 0.28 * v, 1760, 0.22, 0.08) },
+    pass: (v) => [523, 659, 784, 1047].forEach((hz, i) => { this.note('triangle', 0.3 * v, hz, 0.75, i * 0.13); this.note('sine', 0.2 * v, hz / 2, 0.9, i * 0.13) }),
+    fail: (v) => [392, 330, 262].forEach((hz, i) => this.note('sawtooth', 0.12 * v, hz, 0.7, i * 0.2)),
+    tick: (v) => this.note('square', 0.12 * v, 660, 0.14),
+    go: (v) => this.note('square', 0.15 * v, 1320, 0.45),
   }
 }
+
+/** Browsers stay silent until the first click or key, so nothing is even downloaded before that. */
 export class Sound {
   muted = false
   volume = 0.8
   private ctx?: AudioContext
-  private graph?: ReturnType<typeof synth>
+  private mixer?: Mixer
+  private then = 0
   constructor() {
     const start = () => {
       if (!window.AudioContext) return
       if (!this.ctx) {
         this.ctx = new AudioContext()
-        this.graph = synth(this.ctx)
+        this.mixer = new Mixer(this.ctx)
+        this.mixer.load().catch((e) => console.warn('No sound', e))
       }
       if (this.ctx.state === 'suspended') void this.ctx.resume()
     }
@@ -141,10 +215,15 @@ export class Sound {
       else if (this.ctx) start()
     })
   }
-  update(scene: Omit<Scene, 'muted' | 'volume'>) { this.graph?.update({ ...scene, muted: this.muted, volume: this.volume }) }
+  update(scene: Scene) {
+    if (!this.ctx) return
+    const now = this.ctx.currentTime
+    this.mixer!.update(Math.min(0.1, now - this.then), scene, this.muted ? 0 : this.volume)
+    this.then = now
+  }
   /** Quiet while the game waits. */
-  hush() { this.graph?.update({ car: null, throttle: 0, honk: false, siren: 0, coastal: false, muted: true, volume: 0 }) }
-  play(noise: Noise, volume = 1) {
-    if (!this.muted && this.graph && volume > 0.02) this.graph.noises[noise](Math.min(1.4, volume) * Math.min(1, this.volume * 1.4))
+  hush() { this.mixer?.hush() }
+  play(noise: Noise, volume = 1, at?: Spot, delay = 0) {
+    if (!this.muted && volume > 0.02) this.mixer?.play(noise, Math.min(1.4, volume), at, delay)
   }
 }

@@ -67,6 +67,8 @@ export class Folk {
   onPunch: (by: Person) => void = () => {}
   /** A vehicle hit somebody at so many metres per second. */
   onStruck: (who: Person, by: Motor, speed: number) => void = () => {}
+  /** Somebody is heard: frightened, startled or hit. */
+  onCry: (who: Person, how: 'scream' | 'gasp' | 'groan') => void = () => {}
   constructor(
     private roads: Roads,
     private collision: Collision,
@@ -166,11 +168,12 @@ export class Folk {
     if (who.mood !== 'flee') this.set(who, 'flee', seconds)
     else who.lasts = Math.max(who.lasts, who.time + seconds)
   }
-  /** A bang or a horn: everybody around gets away from it, and some just duck. */
-  scare(at: Point, reach: number, seconds: number, ducks = 0) {
+  /** A bang or a horn: everybody around gets away from it, and some just duck. Nobody screams at a horn. */
+  scare(at: Point, reach: number, seconds: number, ducks = 0, screams = 0.6) {
     for (const who of this.all()) {
       const far = distance(who, at)
       if (far > reach || !this.up(who) || who.mood === 'duty' || who.mood === 'go' || who.mood === 'yield') continue
+      if ((who.mood === 'stroll' || who.mood === 'stand') && Math.random() < screams) this.onCry(who, 'scream')
       if (who.mood === 'stroll' && Math.random() < ducks) this.set(who, 'cower', 3 + Math.random() * 4)
       else if (who.mood !== 'cower' && who.mood !== 'fight') this.flee(who, at, seconds * (0.7 + Math.random() * 0.6))
       who.from = { x: at.x, z: at.z }
@@ -179,6 +182,7 @@ export class Folk {
   /** Knock somebody down, `force` metres per second away from `from`. */
   knock(who: Person, from: Point, force: number, damage: number, lift = 0) {
     const h = bearing(from, who)
+    if (who.hp > 0) this.onCry(who, 'groan')
     who.hp -= damage
     who.vx = Math.sin(h) * force
     who.vz = -Math.cos(h) * force
@@ -255,7 +259,7 @@ export class Folk {
       if (who.mood !== 'go' && who.mood !== 'stand' && who.mood !== 'duty' && (far > 200 || (far > 45 && !seen(who) && who.time > (who.hp > 0 ? 6 : 22)))) this.others.splice(i, 1)
     }
     for (let tries = 0; this.slots.length && tries < 90; tries++) this.spawn(player)
-    if (horn) this.scare(player, 13, 1.4)
+    if (horn) this.scare(player, 13, 1.4, 0, 0)
 
     const fast = cars.filter((c) => c.pace > 1.1)
     for (const who of this.all()) {
@@ -308,6 +312,7 @@ export class Folk {
     who.back = false
     who.from = { x: car.x, z: car.z }
     this.set(who, 'dive', 0.95)
+    this.onCry(who, 'gasp')
     return true
   }
   private push(who: Person, h: number, force: number) {

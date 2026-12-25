@@ -56,6 +56,8 @@ pnpm dev
 | `pnpm check` | Type check |
 | `pnpm verify [url] [drive\|phone\|rate]` | The world, headless, against a running server: streaming, traffic, collision, landmark streets, minimap, thumb controls, frame rate, console errors, screenshots in `tester/out/`. For real numbers point it at `pnpm build && pnpm preview`, not the dev server |
 | `pnpm verify:game [url] [scene...]` | The game, headless, with real keys, clicks and touches: menus, driving, walking, crime, being busted and wasted, all four jobs, and the phone layout at seven screen sizes. Defaults to the production preview at port 4173 |
+| `pnpm verify:sound [scene]` | Renders a drive in each vehicle and a street scene through the real mixer to `tester/out/sound-*.wav`. Listen to those after touching the sound |
+| `pnpm sounds` | Downloads the recordings and cuts them again into `web/src/sounds/`. Needs ffmpeg. The table at the top of `pipeline/sounds.mjs` says where each one comes from |
 | `pnpm record-trailer` | Films `?trailer=1` of a fresh build into `trailer.mp4`: 16 s, 1080p, under 20 MB, ready for X. Fails on any page error. Takes about two minutes and needs [ffmpeg](https://ffmpeg.org) |
 | `pnpm soak [traffic\|drives\|bridges] [seed]` | No browser: 150 minutes of traffic checked for overlaps, jams, red lights and one-way streets, 1,500 random drives checked for a wedged tuk-tuk, then every way over a raised bridge or flyover checked for bumps and obstacles. Takes a few minutes; run one part and seed per terminal to save time (traffic has 4, 11 and 12, drives 1, 2 and 3) |
 
@@ -99,7 +101,7 @@ app streams them.
 - The texture worker combines CC0 WebP scans and procedural layers into texture arrays. Windows and shop interiors are ray-cast in the facade shader.
 - `web/src/street/` holds trees, lamps, bus halts and the traffic, which drives on the left along the mapped roads.
 - The names of the districts are in `web/src/places.ts`.
-- `web/src/game/` is the game. `Sandbox.ts` holds it together and runs in fixed steps of 1/120 s; `Motors.ts` has every vehicle off the rails (yours, parked, police, and traffic somebody hit) with its driver, `Folk.ts` everybody on foot, `Police.ts` stars and patrols, `Player.ts` and `Combat.ts` the fighting, `Jobs.ts` the four jobs, `Save.ts` what is kept in the browser.
+- `web/src/game/` is the game. `Sandbox.ts` holds it together and runs in fixed steps of 1/120 s; `Motors.ts` has every vehicle off the rails (yours, parked, police, and traffic somebody hit) with its driver, `Folk.ts` everybody on foot, `Police.ts` stars and patrols, `Player.ts` and `Combat.ts` the fighting, `Jobs.ts` the four jobs, `Save.ts` what is kept in the browser. `Audio.ts` mixes the recordings in `web/src/sounds/`, which load after the first click or key, and `Engine.ts` runs an engine through its gears.
 - Ambient traffic follows its lanes (`web/src/street/Traffic.ts`) until something hits it or somebody takes it. Then `Motors.loosen` hands it over to the physics, with its driver.
 - `web/src/ride/` is input, vehicle physics and collision. A vehicle is a capsule with tyres that hold a certain sideways force, more or less of it by `Handling.ts`.
 - `web/src/ui/` draws the HUD, the minimap, the menus and the first loading screen (`Loader.ts`, whose markup is in `index.html` so it shows before any script). Both maps come from one drawing (`CityMap.ts`) of the street data the traffic uses and the walls of the tiles that have loaded.
@@ -118,6 +120,7 @@ including Google Open Buildings (CC BY 4.0) and Microsoft ML Buildings (ODbL). T
 screen in the game says so and has the links. The licence asks for that, so it has to stay.
 
 The vehicles build on models by Hariharan, Daniel Zhabotinsky, ProPolyModels, own.guest, idth006 and Silas6 (CC BY 4.0), the
-people and their motion on work by Quaternius (CC0). The typeface is [Archivo](https://github.com/Omnibus-Type/Archivo) (OFL 1.1). [`credits.html`](web/public/credits.html) has the links; the app must keep linking to it.
+people and their motion on work by Quaternius (CC0). The sounds are
+recordings under CC0 and CC BY. The typeface is [Archivo](https://github.com/Omnibus-Type/Archivo) (OFL 1.1). [`credits.html`](web/public/credits.html) has the links; the app must keep linking to it.
 
 Satellite images were only looked at to check and measure streets. No image or traced outline is in the repo.

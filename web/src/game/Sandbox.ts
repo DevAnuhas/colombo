@@ -7,7 +7,7 @@ import type { Crowd, Garage } from '../render/models'
 import { People } from '../render/People'
 import { StreetLights } from '../render/StreetLights'
 import { Vehicles } from '../render/Vehicles'
-import type { Role } from '../render/wardrobe'
+import { looks, persona, type Role } from '../render/wardrobe'
 import { Collision } from '../ride/Collision'
 import type { SceneData } from '../street/scene'
 import type { Traffic } from '../street/Traffic'
@@ -17,7 +17,7 @@ import { Sound } from './Audio'
 import { Combat } from './Combat'
 import { Feed } from './Feed'
 import { Folk, type Person, type Target } from './Folk'
-import { bike, handling, paint, type Kind } from './Handling'
+import { bike, handling, hasDoors, paint, type Kind } from './Handling'
 import { Jobs } from './Jobs'
 import { Motors, pilot, type Crash, type Motor } from './Motors'
 import { CLIP, Player, type Input, type Weapon } from './Player'
@@ -112,6 +112,7 @@ export class Sandbox {
     this.motors.onBang = (motor) => this.exploded(motor)
     this.folk.onCall = (report) => this.police.call(report)
     this.folk.onPunch = (by) => this.hurt(9, by, 'punch')
+    this.folk.onCry = (who, how) => this.cry(who, how)
     this.folk.onStruck = (who, by, speed) => this.ranOver(who, by, speed)
     this.police.onBusted = () => this.end('busted')
     this.police.onFire = (by) => this.shotAt(by)
@@ -233,6 +234,7 @@ export class Sandbox {
   /** Walk up to the door, throw out whoever sits there, and take their place. */
   private board(dt: number) {
     const b = this.boarding!, { motor: m, jack } = b, { foot } = this, before = b.time
+    if (!before && !jack) this.door(m, 'open')
     b.time += dt
     const door = along(m, m.heading, 0.1, m.spec.radius + 0.35), far = distance(foot, door)
     if (m.wreck || foot.down || far > 7) { this.boarding = null; return }
@@ -247,7 +249,7 @@ export class Sandbox {
     if (far > 0.4 && b.time < 1.2) { b.time = Math.min(b.time, 0.3); return }
     if (jack && before < 0.45 && b.time >= 0.45) {
       const officer = m.driver?.role === 'officer', who = this.folk.spill(m, 1)
-      this.sound.play('door')
+      this.door(m, 'open')
       if (who) {
         this.folk.knock(who, m, 2.6, 0)
         if (Math.random() < 0.3 && !foot.armed) who.then = 'fight'
@@ -265,7 +267,7 @@ export class Sandbox {
     this.ride = m
     foot.punch = foot.speed = 0
     foot.aiming = false
-    this.sound.play('door')
+    this.door(m, 'door')
     this.feed.call(m.spec.label)
     if (m.kind === 'tuktuk' && !this.jobs.active) this.feed.teach('Press [T] in a tuk-tuk to take fares. Yellow markers are other jobs.', 'Tap Take fares to pick people up. Yellow markers are other jobs.')
     // Too many old ones about: the first ones may go.
@@ -289,7 +291,8 @@ export class Sandbox {
     this.ride = null
     this.honk = 0
     this.foot.place(exit.x, exit.z, m.heading, m.y)
-    this.sound.play('door')
+    this.door(m, 'open')
+    this.door(m, 'door', 0.55)
     if (pace < 6.5) return
     // Out of a moving vehicle.
     this.foot.knock({ x: exit.x - vx, z: exit.z - vz }, pace * 0.7, 1.2)
@@ -349,14 +352,15 @@ export class Sandbox {
 
   // --- Trouble -----------------------------------------------------------------------------------------------------
 
-  hurt(damage: number, by: Point, noise: 'punch' | 'hurt' = 'hurt') {
+  hurt(damage: number, by: Point, noise?: 'punch') {
     const { foot } = this
     if (this.over || damage <= 0) return
     foot.hp -= damage
+    if (foot.calm > 0.7) this.sound.play('hurt', 0.5 + Math.min(0.5, damage / 30))
     foot.calm = 0
     this.hurtFrom = { x: by.x, z: by.z, time: 0 }
     this.shake = Math.min(1, this.shake + damage * 0.012)
-    this.sound.play(noise)
+    if (noise) this.sound.play(noise)
     if (foot.hp <= 0) this.end('wasted')
   }
   private end(how: 'wasted' | 'busted') {
@@ -408,7 +412,8 @@ export class Sandbox {
         continue
       }
       const who = this.folk.spill(m)
-      this.sound.play('door', this.near(m))
+      this.door(m, 'open')
+      this.door(m, 'door', 0.6)
       if (!who) continue
       if (plan.what === 'fight' && !this.ride && distance(who, this.foot) < 16) this.folk.set(who, 'fight', 14)
       else {
@@ -417,12 +422,18 @@ export class Sandbox {
       }
     }
   }
-  /** How loud something over there is, from 0 to 1. */
-  private near(p: Point) { return Math.max(0, 1 - distance(p, this.player) / 90) ** 1.6 }
+  /** Tuk-tuks, buses and bikes have none. */
+  private door(m: Motor, noise: 'open' | 'door', delay = 0) { if (hasDoors(m.kind)) this.sound.play(noise, 1, { x: m.x, z: m.z }, delay) }
+  private cry(who: Person, how: 'scream' | 'gasp' | 'groan') {
+    if (distance(who, this.player) > 40) return
+    const man = who.role === 'officer' || looks[persona(who.as, who.role).look] === 'man'
+    if (how === 'gasp' && man) return // only women were recorded gasping
+    this.sound.play(how === 'gasp' ? 'gasp' : how === 'groan' && man ? 'hurt' : man ? 'man' : 'woman', 1, who)
+  }
 
   private crashed({ a, b, blow, at }: Crash) {
     const { ride } = this, mine = !!ride && (a === ride || b === ride), y = this.fields.rise(at.x, at.z, a.y) + 0.6
-    this.sound.play('crash', Math.min(1.2, blow / 7) * this.near(at))
+    this.sound.play('crash', Math.min(1.2, blow / 7), mine ? undefined : at)
     if (blow > 2.2 && distance(at, this.player) < 120) this.effects.sparks(at.x, y, at.z, Math.min(18, Math.round(blow * 1.6)), a.vx, a.vz)
     for (const m of [a, b]) if (m && m !== ride) this.rattle(m, blow)
     if (!mine) return
@@ -443,7 +454,7 @@ export class Sandbox {
     }
   }
   private ranOver(who: Person, by: Motor, speed: number) {
-    this.sound.play('punch', this.near(who) * Math.min(1.3, 0.4 + speed / 12))
+    this.sound.play('punch', Math.min(1.3, 0.4 + speed / 12), who)
     if (by !== this.ride) return
     this.shake = Math.min(1, this.shake + 0.1)
     this.jobs.bumped(speed * 0.5)
@@ -462,8 +473,8 @@ export class Sandbox {
     who.purse = 0
   }
   private exploded(m: Motor) {
-    const near = this.near(m), p = this.player
-    this.sound.play('boom', 0.25 + near)
+    const p = this.player, near = Math.max(0, 1 - distance(m, p) / 90) ** 1.6
+    this.sound.play('boom', 1, m)
     this.shake = Math.min(1, this.shake + near)
     const guilty = m.owned || m.grudge < 30
     for (const [who] of this.combat.blast(m)) if (guilty) this.wrong(who, 'assault')
@@ -485,7 +496,7 @@ export class Sandbox {
     dir.subVectors(spot, from).normalize()
     const mark = this.combat.ray(from, dir, by, 0.4)
     if (hits) Object.assign(mark, { t: far - (ride ? ride.spec.radius : 0.2), wall: false })
-    this.combat.shot(from, dir, mark, 0.35 + 0.5 * this.near(by))
+    this.combat.shot(from, dir, mark, by)
     if (!hits) return
     if (ride) {
       ride.hurt(24)
@@ -545,6 +556,7 @@ export class Sandbox {
       const head = from.y + dir.y * mark.t - person.y > 1.5, damage = head ? 130 : 46
       if (person.hp > damage && person.mood !== 'down' && Math.random() < 0.45) {
         person.hp -= damage
+        this.cry(person, 'groan')
         this.folk.flee(person, p, 9)
       } else this.folk.knock(person, from, 1.6, damage)
       this.wrong(person, 'assault')
@@ -568,6 +580,7 @@ export class Sandbox {
     const damage = 24 + Math.random() * 8, knocks = who.hp <= damage + 22 || Math.random() < 0.3
     if (knocks) this.folk.knock(who, foot, 2.4, damage)
     else {
+      this.cry(who, 'groan')
       who.hp -= damage
       who.x += Math.sin(foot.heading) * 0.25
       who.z -= Math.cos(foot.heading) * 0.25
@@ -777,8 +790,16 @@ export class Sandbox {
     this.lights.update(night, p, ride?.car ?? null, others, sirens)
     if (!live) return
     if (!ride && foot.speed > 1 && !foot.air && (this.stride += foot.speed * dt) > 1.25) { this.stride = 0; this.sound.play('step') }
-    const honks = this.honk > 0 || motors.list.some((m) => m.honk > 0 && distance(m, p) < 45)
-    this.sound.update({ car: ride && !ride.wreck ? ride : null, throttle: this.throttle, honk: honks, siren: Math.max(0, ...sirens.filter((m) => m !== ride).map((m) => 1 - distance(m, p) / 210)), coastal: p.x < 170 || p.z > 1740 })
+    const { elements: e } = camera.matrixWorld, horn = motors.list.filter((m) => m.honk > 0).sort((a, b) => distance(a, p) - distance(b, p))[0]
+    this.sound.update({
+      car: ride && !ride.wreck ? ride : null,
+      throttle: this.throttle,
+      horn: horn ? { kind: horn.kind, at: horn === ride ? undefined : horn } : null,
+      siren: Math.max(0, ...sirens.filter((m) => m !== ride).map((m) => 1 - distance(m, p) / 210)),
+      coastal: p.x < 170 || p.z > 1740,
+      ear: { x: camera.position.x, z: camera.position.z, heading: Math.atan2(-e[8], e[10]) },
+      others: [...motors.others, ...motors.list.filter((m) => m !== ride && m.driver && !m.wreck).map(({ id, kind, x, z, speed }) => ({ id: -10 - id, kind, x, z, speed }))],
+    })
   }
 
   /** Smoke, flames, dust and rubber. */

@@ -94,6 +94,7 @@ const scenes = {
     const t = await start('driving'), { page, ev } = t
     await t.down('w')
     await t.until('W accelerates', () => sim.speed > 7)
+    await t.until('its engine is heard', () => sim.game.sound.mixer?.mine?.layers.some((l) => l.gain.gain.value > 0.1))
     const yaw = await ev(() => sim.camera.yaw)
     for (let i = 1; i < 8; i++) await page.mouse.move(640 + i * 30, 360)
     assert.ok((await ev(() => sim.camera.yaw)) > yaw + 0.3, 'the mouse turns the camera without a button')

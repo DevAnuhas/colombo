@@ -11,6 +11,8 @@ export const handling = {
 }
 export type Kind = keyof typeof handling
 /** On two wheels: it leans into a bend, and whoever rides it shows. */
+/** The others are open at the sides. */
+export const hasDoors = (kind: Kind) => kind === 'hatch' || kind === 'sedan' || kind === 'van'
 export const bike = (kind: Kind) => kind === 'scooter' || kind === 'police'
 export type Spec = (typeof handling)[Kind]
 export interface Driver {

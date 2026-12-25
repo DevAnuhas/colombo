@@ -124,7 +124,6 @@ async function start() {
     if (!playing || game.over) return
     playing = false
     input.unlock()
-    game.sound.hush()
     save.write()
     menu.open('pause', tab)
   }

@@ -58,12 +58,12 @@ export class Combat {
     return mark
   }
 
-  /** Bang, from a muzzle to wherever the line ends. */
-  shot(from: Vector3, dir: Vector3, mark: Mark, loud = 1) {
+  /** Bang, from a muzzle to wherever the line ends. `by` is who shot, if not the player. */
+  shot(from: Vector3, dir: Vector3, mark: Mark, by?: Point) {
     at.copy(from).addScaledVector(dir, mark.t)
     this.effects.flash(from.x, from.y, from.z)
     this.effects.tracer(from, at)
-    this.sound.play('shot', loud)
+    this.sound.play('shot', 1, by)
     if (mark.wall) this.effects.dust(at.x, at.y - 0.1, at.z, 4, '#cfc6b6', 0.5)
     else if (mark.motor || mark.traffic) this.effects.sparks(at.x, at.y, at.z, 6)
     else if (mark.person) this.effects.dust(at.x, at.y - 0.1, at.z, 3, '#e6e1d8', 0.35)

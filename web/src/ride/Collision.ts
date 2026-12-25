@@ -12,10 +12,13 @@ export interface Hit { nx: number; nz: number; depth: number; what: Obstacle }
 export class Collision {
   private readonly cells = new Map<number, Segment[]>()
   private readonly cellsOf = new Map<string, Set<number>>()
-  /** Circles around passing vehicles, replaced every frame: x, z, radius repeated. */
+  /** Circles around vehicles that people on foot walk into: x, z, radius repeated. Vehicles sort it out in game/Motors. */
   movers: number[] = []
+  /** Told about the walls of every tile that loads, for the map. */
+  onWalls: (owner: string, walls: Float32Array) => void = () => {}
 
   add(owner: string, walls: Float32Array, shore: Float32Array) {
+    this.onWalls(owner, walls)
     for (const [data, what] of [[walls, 'building'], [shore, 'water']] as const)
       for (let i = 0; i < data.length; i += 4) {
         const [ax, az, bx, bz] = data.subarray(i, i + 4)
@@ -71,6 +74,12 @@ export class Collision {
       if (depth <= 0 || distance === 0) continue
       if (!best || depth > best.depth) best = { nx: px / distance, nz: pz / distance, depth, what: s.what }
     }
+    return best
+  }
+
+  /** The same for somebody on foot, who cannot walk through vehicles either. */
+  bump(x: number, z: number, radius: number, y = 0): Hit | null {
+    let best = this.circle(x, z, radius, y)
     for (let i = 0; i < this.movers.length; i += 3) {
       const px = x - this.movers[i], pz = z - this.movers[i + 1], distance = Math.hypot(px, pz), depth = radius + this.movers[i + 2] - distance
       if (depth > 0 && distance > 0 && (!best || depth > best.depth)) best = { nx: px / distance, nz: pz / distance, depth, what: 'traffic' }

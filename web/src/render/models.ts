@@ -80,10 +80,20 @@ async function vehicle(kind: Kind): Promise<VehicleModel> {
   }
 }
 
+/** Waits for all of them and says how far it is. */
+function all<T>(jobs: Promise<T>[], step: (share: number) => void) {
+  let done = 0
+  return Promise.all(jobs.map(async (job) => {
+    const result = await job
+    step(++done / jobs.length)
+    return result
+  }))
+}
+
 export type Garage = Record<Kind, VehicleModel>
-export async function loadGarage(): Promise<Garage> {
+export async function loadGarage(step: (share: number) => void): Promise<Garage> {
   const kinds = Object.keys(handling) as Kind[]
-  const models = await Promise.all(kinds.map(vehicle))
+  const models = await all(kinds.map(vehicle), step)
   return Object.fromEntries(kinds.map((kind, i) => [kind, models[i]])) as Garage
 }
 
@@ -91,20 +101,20 @@ export interface Crowd {
   motion: Motion
   models: Record<Look, { near: BufferGeometry; far: BufferGeometry; skin: MeshStandardMaterial }>
 }
-export async function loadCrowd(): Promise<Crowd> {
+export async function loadCrowd(step: (share: number) => void): Promise<Crowd> {
   const names = Object.keys(looks) as Look[]
-  const [motion, ...people] = await Promise.all([
+  const [motion, people] = await Promise.all([
     fetch(motionUrl).then((response) => {
       if (!response.ok) throw new Error(`People did not load (${response.status}).`)
       return response.json() as Promise<Motion>
     }),
-    ...names.map(async (look) => {
+    all(names.map(async (look) => {
       const { scene } = await loadModel(`people/${look}.glb`)
       scene.updateMatrixWorld(true)
       const near = scene.getObjectByName('near') as Mesh | undefined, far = scene.getObjectByName('far') as Mesh | undefined
       if (!near || !far) throw new Error(`people/${look}.glb is incomplete.`)
       return { near: baked(near), far: baked(far), skin: near.material as MeshStandardMaterial }
-    }),
+    }), step),
   ])
   return { motion, models: Object.fromEntries(names.map((look, i) => [look, people[i]])) as Crowd['models'] }
 }

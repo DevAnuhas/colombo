@@ -21,17 +21,17 @@ await page.goto(server.resolvedUrls.local[0] + 'blank')
 async function render(name) {
   const { Mixer } = await import('/src/game/Audio.ts')
   const go = (t, from, over, top) => top * (1 - (1 - Math.min(1, Math.max(0, (t - from) / over))) ** 1.7)
-  const drive = (kind, top, over) => ({ long: over + 5, at: (t) => { const lift = 1.2 + over, v = t < lift ? go(t, 1.2, over, top) : Math.max(0, top - (t - lift) * top * 0.24); return { car: { kind, speed: v, sliding: false }, throttle: t > 1.2 && t < lift ? 1 : 0, honk: t > lift + 1.4 && t < lift + 1.9 } }, events: [] })
+  const drive = (kind, top, over) => ({ long: over + 5, at: (t) => { const lift = 1.2 + over, v = t < lift ? go(t, 1.2, over, top) : Math.max(0, top - (t - lift) * top * 0.24); return { car: { kind, speed: v, sliding: false }, throttle: t > 1.2 && t < lift ? 1 : 0, horn: t > lift + 1.4 && t < lift + 1.9 ? { kind } : null } }, events: [] })
   const pass = (id, kind, from, speed, z) => (t) => ({ id, kind, speed: Math.abs(speed), x: (t - from) * speed, z })
   const cars = [pass(1, 'tuktuk', 3, 9, -5), pass(2, 'ctb-bus', 6, -8, -9), pass(3, 'hatch', 8, 13, -5), pass(4, 'scooter', 5, -11, -8)]
   const scenes = {
     tuktuk: drive('tuktuk', 17, 9), hatch: drive('hatch', 33, 11), bus: drive('ctb-bus', 17, 10), scooter: drive('scooter', 22, 7),
     mayhem: {
       long: 15,
-      at: (t) => ({ car: null, throttle: 0, honk: false, siren: t > 10.5 ? Math.min(0.95, (t - 10.5) / 4) : 0, others: cars.map((c) => c(t)) }),
-      events: [[8.2, 'crash', 1.1, { x: 6, z: -5 }], [8.5, 'woman', 1, { x: 9, z: -2 }], [8.6, 'man', 1, { x: 2, z: -4 }], [8.8, 'gasp', 1, { x: -3, z: -2 }], [9.3, 'woman', 1, { x: -8, z: -3 }], [10.4, 'man', 1, { x: 12, z: -6 }], [11.6, 'far shot', 1, { x: 20, z: -20 }], [12.2, 'shot', 1, { x: 4, z: -4 }], [12.5, 'woman', 1, { x: 5, z: -9 }], [13, 'hurt', 1, { x: 3, z: -3 }]],
+      at: (t) => ({ car: null, throttle: 0, horn: null, siren: t > 10.5 ? Math.min(0.95, (t - 10.5) / 4) : 0, others: cars.map((c) => c(t)) }),
+      events: [[8.2, 'crash', 1.1, { x: 6, z: -5 }], [8.5, 'woman', 1, { x: 9, z: -2 }], [8.6, 'man', 1, { x: 2, z: -4 }], [8.8, 'gasp', 1, { x: -3, z: -2 }], [9.3, 'woman', 1, { x: -8, z: -3 }], [10.4, 'man', 1, { x: 12, z: -6 }], [11.6, 'shot', 1, { x: 20, z: -20 }], [12.2, 'shot', 1, { x: 4, z: -4 }], [12.5, 'woman', 1, { x: 5, z: -9 }], [13, 'hurt', 1, { x: 3, z: -3 }]],
     },
-    crashes: { long: 7, at: () => ({ car: null, throttle: 0, honk: false }), events: [[0.6, 'crash', 0.3], [1.6, 'crash', 0.6], [2.9, 'crash', 1.1], [4.6, 'crash', 1.1]] },
+    crashes: { long: 7, at: () => ({ car: null, throttle: 0, horn: null }), events: [[0.6, 'crash', 0.3], [1.6, 'crash', 0.6], [2.9, 'crash', 1.1], [4.6, 'crash', 1.1]] },
   }
   const { long, at, events } = scenes[name], ctx = new OfflineAudioContext(2, long * 44100, 44100), mixer = new Mixer(ctx), queue = [...events], STEP = 1 / 30
   await mixer.load()

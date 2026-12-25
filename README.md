@@ -1,35 +1,44 @@
-# Colombo 3D
+# Colombo Theft Auto
 
-Drive a tuk-tuk around central Colombo in your browser. The streets and buildings come from open map data, and there is
-nothing to install.
+An open-world game in your browser, set in the middle of Colombo. Drive anything you can get into, take jobs, and see how
+far you get with the police behind you. The streets and buildings come from open map data, and there is nothing to install.
 
 **[Play it at colombo-3d.vercel.app](https://colombo-3d.vercel.app)**, on a computer or a phone.
 
 https://github.com/user-attachments/assets/05015a07-26fd-4a71-a2cc-4147d4558fa7
 
-The map covers 3 x 3 km: Fort, Galle Face, Beira Lake, Slave Island, Pettah and the Lotus Tower. Pick up fares, race the
-clock down the coast, get out and walk, or take a police bike and see how long you last.
+The map covers 3 x 3 km: Fort, Galle Face, Beira Lake, Slave Island, Pettah and the Lotus Tower, and a stretch of Marine Drive.
 
 ## Controls
 
-| Action | Keyboard | Touch |
+| Action | Keyboard and mouse | Touch |
 | --- | --- | --- |
-| Drive or walk | WASD or arrows | Steering pad and Go or Walk |
-| Sprint | Hold Shift | Hold Sprint while walking |
-| Brake / jump | Space | Brake / Jump |
-| Enter or exit a nearby vehicle | F | Enter / Exit |
-| Orbit the camera | Drag the scene | Swipe the scene |
+| Drive or run | WASD or arrows | Stick, with Go and Brake while driving |
+| Look around | Mouse | Swipe the picture |
+| Get in or out, or take somebody's car | F | Enter / Exit |
+| Handbrake / jump | Space | Drift / Jump |
+| Sprint | Shift | Run |
+| Punch or shoot / aim | Left / right mouse button | Punch or Shoot / Aim |
+| Fists, pistol, swap / reload | 1, 2, Q or the wheel / R | Weapon |
+| Use what the box at the top offers | E | Tap the box |
+| Start or stop taking fares | T | Take fares |
+| Look behind / camera distance | C / V | |
 | Horn | H | Horn |
-| Jump to the next time of day | T | Time of day |
-| Graphics / mute | Q / V | Quality / speaker |
-| Tuk-Tuk Hustle / Checkpoint Run | M / G | Hustle / Run |
-| Reset to the Galle Face start | R | Reset arrow |
+| Map / pause | M / Esc | Pause |
 
-- **Tuk-Tuk Hustle**: stop at the turquoise markers in a tuk-tuk to collect and drop off passengers.
-- **Checkpoint Run**: a timed drive from the first amber marker on Galle Road, via Station Road, to a narrow stretch of Marine Drive.
-- **Wanted**: leave the police cones on the radar and stay out of sight until the countdown ends.
+Click the picture once if the mouse does not turn the camera. Sound, look speed, time of day and graphics are in the pause menu.
 
-Select a job again to cancel it. Reset clears jobs and pursuit. Earnings last until you close the page.
+## How it plays
+
+- **Jobs** start at the yellow markers. Tuk-tuk fares, a race down Galle Road, cars stolen to order, and a bag of cash in
+  Pettah. Set a destination on the map, or pick a job in the menu, and the minimap shows the way.
+- **The police** only come when somebody saw what you did and got through on the phone, or when an officer saw it. One or
+  two stars and they try to arrest you, from three up they shoot. Break out of their sight, keep out of the blue cones on
+  the minimap, and the stars flash until they give up.
+- **Money** you carry is gone when you are wasted or busted. Pay it in at a cash machine to keep it. Mission pay goes straight
+  to the bank.
+- Vehicles dent, smoke, burn and blow up. Drivers you hit get out, drive off, call the police or come after you.
+- Money, ammunition, records and settings are saved in the browser.
 
 ## Run it locally
 
@@ -45,12 +54,12 @@ pnpm dev
 | `pnpm tiles` | Full data pipeline. Delete `data/` first to pull fresh sources |
 | `pnpm build` | Type check, then a deployable `web/dist`: Node only, no Python |
 | `pnpm check` | Type check |
-| `pnpm verify [url]` | Headless drive against a running server, at desktop and phone size: streaming, traffic, collision, landmark streets and disabled fast travel, minimap, thumb controls, frame rate, console errors, screenshots in `tester/out/`. For real numbers point it at `pnpm build && pnpm preview`, not the dev server |
-| `pnpm verify:game [url]` | Playwright sandbox checks on desktop and mobile. Defaults to the production preview at port 4173. Includes both jobs, wanted stars, controls, FPS and four screenshots in `tester/out/` |
+| `pnpm verify [url] [drive\|phone\|rate]` | The world, headless, against a running server: streaming, traffic, collision, landmark streets, minimap, thumb controls, frame rate, console errors, screenshots in `tester/out/`. For real numbers point it at `pnpm build && pnpm preview`, not the dev server |
+| `pnpm verify:game [url] [scene...]` | The game, headless, with real keys, clicks and touches: menus, driving, walking, crime, being busted and wasted, all four jobs, and the phone layout at seven screen sizes. Defaults to the production preview at port 4173 |
 | `pnpm verify:sound [scene]` | Renders a drive in each vehicle and a street scene through the real mixer to `tester/out/sound-*.wav`. Listen to those after touching the sound |
 | `pnpm sounds` | Downloads the recordings and cuts them again into `web/src/sounds/`. Needs ffmpeg. The table at the top of `pipeline/sounds.mjs` says where each one comes from |
 | `pnpm record-trailer` | Films `?trailer=1` of a fresh build into `trailer.mp4`: 16 s, 1080p, under 20 MB, ready for X. Fails on any page error. Takes about two minutes and needs [ffmpeg](https://ffmpeg.org) |
-| `pnpm soak [traffic\|drives\|bridges] [seed]` | No browser: 150 minutes of traffic checked for overlaps, jams, red lights and one-way streets, 1,500 random drives checked for a wedged tuk-tuk, then every way over a raised bridge or flyover checked for bumps and obstacles. Takes a few minutes; run one traffic seed (4, 11 or 12) per terminal to save time |
+| `pnpm soak [traffic\|drives\|bridges] [seed]` | No browser: 150 minutes of traffic checked for overlaps, jams, red lights and one-way streets, 1,500 random drives checked for a wedged tuk-tuk, then every way over a raised bridge or flyover checked for bumps and obstacles. Takes a few minutes; run one part and seed per terminal to save time (traffic has 4, 11 and 12, drives 1, 2 and 3) |
 
 ### Change the map
 
@@ -91,21 +100,27 @@ app streams them.
 - Beyond the 3 x 3 km you can drive in, `07_outskirts.py` adds a coarse city from the same map data, 1.5 km deep, so the world has no visible edge.
 - The texture worker combines CC0 WebP scans and procedural layers into texture arrays. Windows and shop interiors are ray-cast in the facade shader.
 - `web/src/street/` holds trees, lamps, bus halts and the traffic, which drives on the left along the mapped roads.
-- Landmark pins and starting spots are in `web/src/places.ts`. The minimap is drawn from the street data the traffic uses.
-- `web/src/game/` owns player movement, the camera, jobs, routes, pedestrians, police, the game HUD and Web Audio.
+- The names of the districts are in `web/src/places.ts`.
+- `web/src/game/` is the game. `Sandbox.ts` holds it together and runs in fixed steps of 1/120 s; `Motors.ts` has every vehicle off the rails (yours, parked, police, and traffic somebody hit) with its driver, `Folk.ts` everybody on foot, `Police.ts` stars and patrols, `Player.ts` and `Combat.ts` the fighting, `Jobs.ts` the four jobs, `Save.ts` what is kept in the browser. `Audio.ts` mixes the recordings in `web/src/sounds/`, which load after the first click or key, and `Engine.ts` runs an engine through its gears.
+- Ambient traffic follows its lanes (`web/src/street/Traffic.ts`) until something hits it or somebody takes it. Then `Motors.loosen` hands it over to the physics, with its driver.
+- `web/src/ride/` is input, vehicle physics and collision. A vehicle is a capsule with tyres that hold a certain sideways force, more or less of it by `Handling.ts`.
+- `web/src/ui/` draws the HUD, the minimap, the menus and the first loading screen (`Loader.ts`, whose markup is in `index.html` so it shows before any script). Both maps come from one drawing (`CityMap.ts`) of the street data the traffic uses and the walls of the tiles that have loaded.
+- `assets/` has the logo (Archivo turned into outlines), the icon and the two loading pictures. Those are stills from the title camera, flattened and recoloured with ImageMagick, so the title can fade in on top of them.
 - `web/src/render/` draws the vehicles and the people, instanced by model (`Vehicles.ts`, `People.ts`), HDR environments, two shadow cascades, lights and adaptive bloom. Touch devices start on Medium. Low bypasses the HDR post-processing pass.
 - Who somebody is comes from their number (`wardrobe.ts`): look, clothes, height, gait. `Skeleton.ts` blends recorded motion on the CPU and bends arms and legs to reach handlebars, wheels and pegs (`seating.ts`); the graphics card reads the poses from a texture.
 - `web/src/trailer/` is the filmed tour behind `?trailer=1`: four scripted shots in `shots.ts`, no controls. `window.__stepTrailer(frame, fps)` draws any one frame, always the same way, once `window.__trailerReady` is true.
 - Buildings of 45 m or more live in `base.bin`, which is always loaded, so the skyline never pops. Each building is drawn from exactly one file.
 - The tile layout is documented at the top of `pipeline/08_tile.mjs`.
-- `window.sim` exposes mode, vehicle, LKR, mission, waypoint, route, wantedStars, patrols, timeOfDay, graphicsQuality, loadedGlbs, fps and streaming metrics. Only the `?test=1` inspection mode provides `teleport(x, z, heading)` to inspect a location, `look(from, to, fov)` to pin the camera and `walkers`, everybody on foot. Call `look()` to resume following.
+- `window.sim` shows what is going on: mode, vehicle, position, money, stars, job, objective, route, vehicles, people, frame rate and streaming. Only `?test=1` can change it: that skips the title screen, saves nothing, and adds the game itself as `sim.game`, `teleport(x, z, heading)` and `look(from, to, fov)` to pin the camera. Call `look()` to resume following.
 
 ## Data
 
 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL) and [Overture Maps Foundation](https://docs.overturemaps.org/attribution/),
-including Google Open Buildings (CC BY 4.0) and Microsoft ML Buildings (ODbL). The app must keep showing this credit.
+including Google Open Buildings (CC BY 4.0) and Microsoft ML Buildings (ODbL). The credits
+screen in the game says so and has the links. The licence asks for that, so it has to stay.
 
 The vehicles build on models by Hariharan, Daniel Zhabotinsky, ProPolyModels, own.guest, idth006 and Silas6 (CC BY 4.0), the
-people and their motion on work by Quaternius (CC0). [`credits.html`](web/public/credits.html) has the links; the app must keep linking to it.
+people and their motion on work by Quaternius (CC0). The sounds are
+recordings under CC0 and CC BY. The typeface is [Archivo](https://github.com/Omnibus-Type/Archivo) (OFL 1.1). [`credits.html`](web/public/credits.html) has the links; the app must keep linking to it.
 
 Satellite images were only looked at to check and measure streets. No image or traced outline is in the repo.

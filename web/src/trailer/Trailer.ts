@@ -43,7 +43,7 @@ export async function roll({ renderer, camera, streamer, sky, graphics, game, pa
   let shot: Shot | undefined,
     step = 0,
     from = 0,
-    extras: Sandbox['parked'] = []
+    extras: ReturnType<Sandbox['motors']['add']>[] = []
 
   const resize = () => {
     graphics.resize()
@@ -73,8 +73,11 @@ export async function roll({ renderer, camera, streamer, sky, graphics, game, pa
     step = start - LEAD * RATE
     const { x, z, heading } = shot.ride(-LEAD)
     game.teleport(x, z, heading, shot.seed)
-    extras = shot.extras.map(({ kind, color, pose }) => ({ kind, color, owned: false, ...pose(-LEAD) }))
-    game.parked.push(...extras)
+    extras = shot.extras.map(({ kind, color, pose }, i) => {
+      const at = pose(-LEAD), motor = game.motors.add(kind, color, at)
+      if (at.speed > 0.3) motor.driver = { id: 500 + i, as: 500 + i, role: kind === 'tuktuk' ? 'tuk' : 'wheel' }
+      return motor
+    })
     sky.reach(shot.shadows, SHADOW_MAP)
     place(1)
   }

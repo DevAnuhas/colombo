@@ -1,16 +1,17 @@
 import index from '../sounds/index.json'
 import { Engine, glide } from './Engine'
-import type { Kind } from './Handling'
+import { hasDoors, type Kind } from './Handling'
 
 type Take = keyof typeof index.takes
 type Tune = 'click' | 'swing' | 'cash' | 'pass' | 'fail' | 'tick' | 'go'
-export type Noise = Take | Tune | 'far shot'
+export type Noise = Take | Tune
 interface Spot { x: number; z: number }
 interface Running extends Spot { id: number; kind: Kind; speed: number }
 export interface Scene {
   car: { kind: Kind; speed: number; sliding?: boolean } | null
   throttle: number
-  honk: boolean
+  /** Whose horn is heard, and where, unless it is the player's own. */
+  horn: { kind: Kind; at?: Spot } | null
   /** How close the nearest siren is, 0 to 1. */
   siren: number
   coastal: boolean
@@ -21,9 +22,9 @@ export interface Scene {
 
 const files = import.meta.glob<string>('../sounds/*.mp3', { query: '?url', import: 'default', eager: true })
 const AROUND = 8, HEARD = 75 // other engines, and metres
-/** How loud each take is, and how much one may differ from the next. */
-const mixed: Record<Take, [volume: number, vary: number]> = {
-  crash: [0.95, 0.12], bump: [0.6, 0.15], glass: [0.4, 0.1], shot: [1, 0.05], reload: [0.4, 0.02], boom: [1.4, 0.08], door: [0.5, 0.06], open: [0.35, 0.06],
+/** How loud each take is, how much one may differ from the next, and at how many metres it is half as loud. */
+const mixed: Record<Take, [volume: number, vary: number, reach?: number]> = {
+  crash: [0.95, 0.12, 16], bump: [0.6, 0.15, 14], glass: [0.4, 0.1, 14], shot: [1, 0.05, 28], reload: [0.4, 0.02], boom: [1.4, 0.08, 45], door: [0.5, 0.06], open: [0.35, 0.06],
   punch: [0.7, 0.12], step: [0.13, 0.12], man: [0.65, 0.07], woman: [0.55, 0.06], gasp: [0.4, 0.06], hurt: [0.55, 0.08],
 }
 const voices: Take[] = ['man', 'woman', 'gasp']
@@ -35,6 +36,8 @@ export class Mixer {
   private readonly rings: Record<string, { gain: GainNode; source: AudioBufferSourceNode }> = {}
   private readonly noise: AudioBuffer
   private readonly wind: GainNode
+  /** Every engine is here. One built any sooner would miss some of its tapes for good. */
+  private ready = false
   private mine?: Engine
   private readonly around = new Map<number, Engine>()
   private readonly last: Partial<Record<Take, number>> = {}
@@ -53,14 +56,19 @@ export class Mixer {
   }
   /** Engines first, so that driving off is never silent for long. */
   async load() {
-    const names = Object.keys(files).sort((a, b) => Number(/-(on|off)-/.test(b)) - Number(/-(on|off)-/.test(a)))
-    const next = async () => {
-      for (let path; (path = names.shift()); ) {
-        const tape = await fetch(files[path]).then((r) => r.arrayBuffer()).then((b) => this.ctx.decodeAudioData(b))
-        this.tapes.set(path.slice(path.lastIndexOf('/') + 1, -4), tape)
+    const fetched = (names: string[]) => {
+      const next = async () => {
+        for (let path; (path = names.shift()); ) {
+          const tape = await fetch(files[path]).then((r) => r.arrayBuffer()).then((b) => this.ctx.decodeAudioData(b))
+          this.tapes.set(path.slice(path.lastIndexOf('/') + 1, -4), tape)
+        }
       }
+      return Promise.all(Array.from({ length: 8 }, next))
     }
-    await Promise.all(Array.from({ length: 8 }, next))
+    const names = Object.keys(files), engine = (name: string) => /-(on|off)-/.test(name)
+    await fetched(names.filter(engine))
+    this.ready = true
+    await fetched(names.filter((name) => !engine(name)))
     for (const [name, seconds] of Object.entries(index.rings)) {
       const source = new AudioBufferSourceNode(this.ctx, { buffer: this.tapes.get(name), loop: true, loopStart: index.edge, loopEnd: index.edge + seconds }), gain = new GainNode(this.ctx, { gain: 0 })
       source.connect(gain).connect(this.out)
@@ -78,25 +86,24 @@ export class Mixer {
     return new Engine(this.ctx, this.out, kind, (name) => this.tapes.get(name), both)
   }
   /** How something over there sounds from here. */
-  private hear(at: Spot) {
+  private hear(at: Spot, reach = 9) {
     const dx = at.x - this.ear.x, dz = at.z - this.ear.z, far = Math.hypot(dx, dz), side = dx * Math.cos(this.ear.heading) + dz * Math.sin(this.ear.heading)
-    return { far, volume: 1 / (1 + (far / 9) ** 1.7), pan: (0.85 * side) / Math.max(5, far) }
+    return { far, volume: 1 / (1 + (far / reach) ** 1.7), pan: (0.85 * side) / Math.max(5, far) }
   }
 
   update(dt: number, scene: Scene, volume: number) {
-    const { car, throttle, honk, siren, coastal, others } = scene, now = this.ctx.currentTime, pace = car ? Math.abs(car.speed) : 0
+    const { car, throttle, horn, siren, coastal, others } = scene, now = this.ctx.currentTime, pace = car ? Math.abs(car.speed) : 0
     this.ear = scene.ear
     glide(this.out.gain, volume, now, 0.05)
-    const ready = this.tapes.has('bus-on-0') && this.tapes.has('car-off-0')
     if (this.mine && this.mine.kind !== car?.kind) {
       this.mine.stop()
       this.mine = undefined
     }
-    if (car && ready) (this.mine ??= this.engine(car.kind, true)).run(dt, car.speed, Math.abs(throttle))
+    if (car && this.ready) (this.mine ??= this.engine(car.kind, true)).run(dt, car.speed, Math.abs(throttle))
 
     // Whoever is heard already goes first, or two cars at the edge would keep swapping places.
     const rank = (o: { c: Running; far: number }) => (this.around.has(o.c.id) ? o.far * 0.8 : o.far)
-    const near = ready ? others.map((c) => ({ c, ...this.hear(c) })).filter((o) => o.far < HEARD).sort((a, b) => rank(a) - rank(b)).slice(0, AROUND) : []
+    const near = this.ready ? others.map((c) => ({ c, ...this.hear(c) })).filter((o) => o.far < HEARD).sort((a, b) => rank(a) - rank(b)).slice(0, AROUND) : []
     for (const [id, engine] of this.around)
       if (!near.some((o) => o.c.id === id && o.c.kind === engine.kind)) {
         engine.stop()
@@ -108,8 +115,8 @@ export class Mixer {
       engine.run(dt, c.speed, c.speed > 1 ? 0.45 : 0, volume * 0.75, pan, far)
     }
 
-    const horn = !honk || !car ? '' : car.kind === 'ctb-bus' ? 'horn-bus' : car.kind === 'hatch' || car.kind === 'sedan' || car.kind === 'van' ? 'horn-car' : 'horn-tuktuk'
-    for (const name of ['horn-bus', 'horn-car', 'horn-tuktuk'] as const) this.ring(name, name === horn ? 0.5 : 0, 0.012)
+    const toot = !horn ? '' : horn.kind === 'ctb-bus' ? 'horn-bus' : hasDoors(horn.kind) ? 'horn-car' : 'horn-tuktuk'
+    for (const name of ['horn-bus', 'horn-car', 'horn-tuktuk'] as const) this.ring(name, name === toot ? 0.5 * (horn!.at ? this.hear(horn!.at, 14).volume : 1) : 0, 0.012)
     this.ring('skid', car?.sliding && pace > 3 ? Math.min(0.5, 0.2 + pace * 0.02) : 0, 0.06, 0.85 + Math.min(0.3, pace * 0.012))
     this.ring('siren', siren * siren * 0.4)
     this.ring('coast', coastal ? 0.55 : 0, 1.2)
@@ -120,7 +127,7 @@ export class Mixer {
 
   /** One take of a recording. Never the same one twice in a row, and never at quite the same pitch. */
   private take(name: Take, volume: number, at?: Spot, delay = 0) {
-    const [loud, vary] = mixed[name], count = index.takes[name], now = this.ctx.currentTime
+    const [loud, vary, reach] = mixed[name], count = index.takes[name], now = this.ctx.currentTime
     if (voices.includes(name)) {
       // A crowd that screams in step sounds like one person with an echo.
       this.cries = this.cries.filter((t) => t > now - 1.6)
@@ -135,7 +142,7 @@ export class Mixer {
     if (!buffer) return
     // An MP3 starts with a moment of silence that some browsers keep.
     const first = buffer.getChannelData(0).findIndex((v) => Math.abs(v) > 0.015) / buffer.sampleRate
-    const heard = at && this.hear(at), source = new AudioBufferSourceNode(this.ctx, { buffer, playbackRate: 1 + (Math.random() * 2 - 1) * vary })
+    const heard = at && this.hear(at, reach), source = new AudioBufferSourceNode(this.ctx, { buffer, playbackRate: 1 + (Math.random() * 2 - 1) * vary })
     source
       .connect(new BiquadFilterNode(this.ctx, { type: 'lowpass', frequency: 17000 / (1 + (heard?.far ?? 0) / 14), Q: 0.3 }))
       .connect(new GainNode(this.ctx, { gain: loud * volume * (heard?.volume ?? 1) }))
@@ -144,14 +151,13 @@ export class Mixer {
     source.start(now + delay, Math.max(0, first - 0.002))
   }
   /** `at` is where it happens; without it, it is the player's own. */
-  play(noise: Noise, volume = 1, at?: Spot) {
+  play(noise: Noise, volume = 1, at?: Spot, delay = 0) {
     if (noise === 'crash') {
       // Steel first, then the body, then what falls off.
       this.take('bump', Math.min(1, 0.4 + volume), at)
       if (volume > 0.4) this.take('crash', volume, at)
       if (volume > 0.65) this.take('glass', volume, at, 0.05)
-    } else if (noise === 'far shot') this.take('shot', volume * 0.5, at)
-    else if (noise in mixed) this.take(noise as Take, volume, at)
+    } else if (noise in mixed) this.take(noise as Take, volume, at, delay)
     else this.tunes[noise as Tune](volume)
   }
 
@@ -217,7 +223,7 @@ export class Sound {
   }
   /** Quiet while the game waits. */
   hush() { this.mixer?.hush() }
-  play(noise: Noise, volume = 1, at?: Spot) {
-    if (!this.muted && volume > 0.02) this.mixer?.play(noise, Math.min(1.4, volume), at)
+  play(noise: Noise, volume = 1, at?: Spot, delay = 0) {
+    if (!this.muted && volume > 0.02) this.mixer?.play(noise, Math.min(1.4, volume), at, delay)
   }
 }

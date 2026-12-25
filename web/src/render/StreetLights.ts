@@ -1,14 +1,9 @@
 import {
   AdditiveBlending,
   Color,
-  Group,
   InstancedMesh,
   Matrix4,
-  Mesh,
-  MeshBasicMaterial,
-  OctahedronGeometry,
   PlaneGeometry,
-  RingGeometry,
   ShaderMaterial,
   SpotLight,
   type Scene,
@@ -57,8 +52,6 @@ function glow(billboard: boolean) {
 }
 
 export class StreetLights {
-  private readonly marker = new Group()
-  private readonly jewel = new Mesh(new OctahedronGeometry(0.55), new MeshBasicMaterial())
   private readonly halos = glow(true)
   private readonly pools = glow(false)
   private readonly beam = new SpotLight('#ffefd2', 0, 36, 0.46, 0.68, 1.5)
@@ -73,30 +66,15 @@ export class StreetLights {
       const [x, z, t, rise] = lamps.slice(i * 4, i * 4 + 4)
       return { ...along({ x: x / 10, z: z / 10 }, t * TURN, 2.22), y: rise / 100 }
     })
-    const ring = new Mesh(new RingGeometry(2.2, 2.36, 48), this.jewel.material)
-    ring.rotation.x = -Math.PI / 2
-    this.marker.add(ring, this.jewel)
-    scene.add(this.marker, this.pools, this.halos, this.beam, this.beam.target)
+    scene.add(this.pools, this.halos, this.beam, this.beam.target)
   }
   update(
-    time: number,
     night: number,
     p: Point,
     car: Car | null,
     traffic: (Point & Pick<Car, 'y' | 'heading' | 'kind'>)[],
     patrols: Car[],
-    target: Point | undefined,
-    race: boolean,
   ) {
-    this.marker.visible = !!target
-    if (target) {
-      this.marker.position.set(target.x, this.ground.rise(target.x, target.z, 0) + 0.14, target.z)
-      this.jewel.position.y = 2.9 + 0.18 * Math.sin(time * 4)
-      this.jewel.rotation.y = time * 1.7
-      this.jewel.scale.setScalar(Math.min(9, 1 + distance(p, target) / 75))
-      this.jewel.material.color.set(race ? '#ffb62a' : '#48ffce').multiplyScalar(3)
-      this.jewel.position.y += this.jewel.scale.x * 0.68
-    }
     this.beam.intensity = car ? night * 385 : 0
     if (car) {
       const spec = handling[car.kind],

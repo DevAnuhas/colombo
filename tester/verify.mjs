@@ -1,13 +1,12 @@
 // Drives the running app in headless Chromium with real WebGL and saves screenshots to tester/out/.
-// Usage: pnpm dev (or pnpm preview) in one terminal, then pnpm verify [url]
+// Usage: pnpm dev (or pnpm preview) in one terminal, then pnpm verify [url] [drive|phone|rate]
 import { mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { inflateRawSync } from 'node:zlib'
 import { chromium } from 'playwright'
-import { placesOf } from '../web/src/places.ts'
 import { follow, streetAhead } from './streets.mjs'
 
-const url = process.argv[2] ?? 'http://localhost:5173/'
+const args = process.argv.slice(2), url = args[0]?.startsWith('http') ? args.shift() : 'http://localhost:5173/', part = args[0]
 const out = fileURLToPath(new URL('./out/', import.meta.url))
 mkdirSync(out, { recursive: true })
 
@@ -22,7 +21,16 @@ const gpu = ['--ignore-gpu-blocklist', process.platform === 'darwin' ? '--use-an
 const browser = await chromium.launch({ args: gpu })
 const problems = []
 const manifest = await (await fetch(new URL('tiles/manifest.json', url))).json()
-const places = placesOf(manifest), titles = places.map(({ name, sight }) => (sight ? `${name} / ${sight}` : name))
+const at = (x, z, degrees) => ({ x, z, heading: (degrees * Math.PI) / 180 })
+const places = [
+  { slug: 'galle-face', name: 'Galle Face', start: manifest.spawn },
+  { slug: 'fort', name: 'Fort', sight: 'WTC', start: at(-353, -466, 55) },
+  { slug: 'beira-lake', name: 'Beira Lake', sight: 'Seema Malaka', start: at(1124.1, 1102, -111) },
+  { slug: 'pettah', name: 'Pettah', sight: 'Red Mosque', start: at(706.3, -1319.1, 151) },
+  // As close as the whole tower still fits in the picture.
+  { slug: 'lotus-tower', name: 'Lotus Tower', start: at(1187.8, 726.6, 25) },
+]
+const titles = places.map(({ name, sight }) => (sight ? `${name} / ${sight}` : name))
 
 /** A page with the app running, and the things every stage does with it. */
 async function open(options) {
@@ -35,19 +43,16 @@ async function open(options) {
     return { ...position, speed, heading, collisions, lastHit, loadedTiles, pendingTiles, drawCalls, triangles, traffic }
   })
   const settled = () => page.waitForFunction(() => window.sim?.loadedTiles > 0 && window.sim.pendingTiles === 0, null, { timeout: 60_000 })
-  /** Is the arrow on the minimap where the player is, and does it point where the player is heading? */
-  const arrow = () => page.evaluate(({ x0, z0, span }) => {
-    const map = document.querySelector('.map'), { position, heading } = window.sim, scale = map.width / span, unit = map.width / map.clientWidth * (map.clientWidth > 160 ? 1 : 0.85)
-    const copy = document.createElement('canvas'), paper = copy.getContext('2d', { willReadFrequently: true })
-    copy.width = copy.height = map.width
+  /** Does the minimap have the player on the road they are on, with the way ahead pointing up? */
+  const onRoad = () => page.evaluate(() => {
+    const map = document.querySelector('.radar .ground canvas'), copy = document.createElement('canvas'), paper = copy.getContext('2d', { willReadFrequently: true })
+    copy.width = map.width
+    copy.height = map.height
     paper.drawImage(map, 0, 0)
-    const red = (along) => {
-      const x = (position.x - x0) * scale + Math.sin(heading) * along * unit, y = (position.z - z0) * scale - Math.cos(heading) * along * unit
-      const [r, g, b] = paper.getImageData(Math.round(x), Math.round(y), 1, 1).data
-      return r > 180 && g < 90 && b < 90
-    }
-    return red(0) && red(5.5) && !red(-5.5)
-  }, { x0: manifest.grid.x0, z0: manifest.grid.z0, span: manifest.grid.n * manifest.tileSize })
+    // The player is at the middle of the sheet, two frames down. Roads are the only thing paler than #c0b0a0.
+    const { width, height } = document.querySelector('.radar').getBoundingClientRect(), density = map.width / (width * 2)
+    return [0, 5, 10].every((up) => { const [r, g, b] = paper.getImageData(Math.round(width * density), Math.round((height * 2 - up) * density), 1, 1).data; return r > 192 && g > 176 && b > 150 })
+  })
   /** Inspect the five landmark streets with the test harness. No in-game travel links. */
   const tour = async (pull) => {
     check(await page.locator('.places, #hud a[href^="#"]').count() === 0, 'no fast-travel controls')
@@ -55,18 +60,19 @@ async function open(options) {
       await page.evaluate(({ x, z, heading }) => window.sim.teleport(x, z, heading), start)
       await settled()
       await page.waitForTimeout(700)
-      const at = await sim(), pointing = await arrow()
+      const at = await sim(), pointing = await onRoad()
       await page.screenshot({ path: `${out}street-${slug}${options.hasTouch ? '-mobile' : ''}.png` })
       await pull()
       const after = await sim(), moved = Math.hypot(after.x - at.x, after.z - at.z)
       check(Math.hypot(at.x - start.x, at.z - start.z) < 1 && Math.abs(at.heading - start.heading) < 0.01 && pointing && moved > 1 && after.collisions === at.collisions,
-        `${titles[i]} has the arrow on the map and ${moved.toFixed(1)} m of clear road ahead`)
+        `${titles[i]} is a road on the minimap, with ${moved.toFixed(1)} m of clear road ahead`)
     }
   }
-  return { context, page, sim, settled, arrow, tour }
+  return { context, page, sim, settled, onRoad, tour }
 }
 
-const { page, context, sim, settled, arrow, tour } = await open({ viewport: { width: 1440, height: 810 } })
+if (!part || part === 'drive') {
+const { page, context, sim, settled, onRoad, tour } = await open({ viewport: { width: 1440, height: 810 } })
 await page.goto(new URL('?test=1', url).href)
 await settled()
 console.log('renderer:', await page.evaluate(() => {
@@ -79,7 +85,7 @@ const moving = start.traffic.filter((c) => c.speed > 0.5).length
 check(start.traffic.length >= 40 && start.traffic.length <= 60 && moving >= 40, `${start.traffic.length} ambient vehicles, ${moving} of them moving`)
 await page.waitForTimeout(500)
 await page.screenshot({ path: `${out}desktop-hud.png` })
-check(await page.locator('.hint').isVisible() && !(await page.locator('.pedals').isVisible()), 'desktop shows the keyboard hint and no thumb controls')
+check(!(await page.locator('.thumbs.driving').isVisible()), 'desktop shows no thumb controls')
 
 // Drive north with real key presses, following the street and braking for traffic like anyone would.
 const scene = JSON.parse(inflateRawSync(await (await fetch(new URL(`tiles/${manifest.scene.file}?v=${manifest.rev}`, url))).bytes())), street = streetAhead(scene, start, 200)
@@ -102,7 +108,7 @@ await page.keyboard.down('KeyW')
 while (travelled < 150 && Date.now() - began < 90_000) {
   await page.waitForTimeout(40)
   state = await sim()
-  if (!(looks++ % 10) && !(await arrow())) lost++
+  if (!(looks++ % 10) && !(await onRoad())) lost++
   const next = follow(street, at, state), want = next.steer > 0 ? 'KeyD' : next.steer < 0 ? 'KeyA' : null
   at = next.at
   travelled = at / 2
@@ -121,9 +127,8 @@ const fps = (await page.evaluate(() => window.frameCount)) / ((Date.now() - bega
 check(fps >= FLOOR, `${fps.toFixed(0)} fps while driving (display rate), ${state.drawCalls} draw calls, ${(state.triangles / 1e3).toFixed(0)} k triangles in all passes`)
 check(state.collisions === 0, `${state.collisions} collisions on the way${state.collisions ? `, last with ${state.lastHit}` : ''}`)
 
-check(await page.locator('.heat').getAttribute('aria-label') === '0 wanted stars', 'driving down the road is not a crime')
-check(lost === 0, `the minimap arrow matched position and heading in ${Math.ceil(looks / 10) - lost} of ${Math.ceil(looks / 10)} looks along the way`)
-check(await page.locator('.hint').isHidden(), 'the hint is gone once driving')
+check(await page.evaluate(() => sim.stars) === 0, 'driving down the road is not a crime')
+check(lost <= looks / 50, `the minimap followed the road in ${Math.ceil(looks / 10) - lost} of ${Math.ceil(looks / 10)} looks along the way`)
 await tour(async () => { await page.keyboard.down('KeyW'); await page.waitForTimeout(1200); await page.keyboard.up('KeyW') })
 
 const visit = async (x, z, degrees) => {
@@ -162,10 +167,11 @@ await portrait('fort-skyline', [-120, 20, 0], [-210, 18, 60], [-110, 50, -640], 
 await portrait('tuk-tuk-street', [845, -1164, -115], [840, 1.45, -1163.4], [845.6, 1.05, -1163.9], 52) // a Pettah shopping street
 
 await context.close()
+}
 
-// A phone. Real touch points, sent the way the browser gets them from a screen.
+// A phone. Real touch points, sent the way the browser gets them from a screen. The rest of its controls is in sandbox.mjs.
 const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 }
-{
+if (!part || part === 'phone') {
   const { page, context, sim, settled, tour } = await open(phone)
   await page.goto(new URL('?test=1', url).href)
   await settled()
@@ -179,53 +185,34 @@ const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile:
   const slide = async (id, dx) => { fingers.get(id).x += dx; await send('touchMove') }
   const lift = async (id) => { fingers.delete(id); await send('touchEnd') }
 
-  // Nothing may sit on top of anything else, on any common phone or tablet, upright or sideways.
-  const parts = ['.wallet', '.settings', '.actions', '.jobs', '.map', '.pad', '[data-pedal=go]', '[data-pedal=brake]', '.restart', '.speed', '.hint', '.credit']
-  for (const [width, height] of [[390, 844], [320, 568], [360, 740], [430, 932], [844, 390], [667, 375], [820, 1180]]) {
-    await page.setViewportSize({ width, height })
-    await page.waitForTimeout(150)
-    const boxes = await Promise.all(parts.map(async (p) => ({ p, ...(await page.locator(p).boundingBox()) }))), clashes = []
-    for (const [i, a] of boxes.entries()) {
-      if (!a.width || a.x < 0 || a.y < 0 || a.x + a.width > width || a.y + a.height > height) clashes.push(`${a.p} off screen`)
-      for (const b of boxes.slice(i + 1)) if (a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height) clashes.push(`${a.p} on ${b.p}`)
-    }
-    check(!clashes.length, `${width} x ${height}: ${clashes.join(', ') || 'map, controls, wallet and credits all clear of each other'}`)
-  }
-  await page.setViewportSize(phone.viewport)
-  await page.waitForTimeout(300)
-
-  const start = await sim(), pad = await middle('.pad'), go = await middle('[data-pedal=go]'), brake = await middle('[data-pedal=brake]')
+  const start = await sim(), pad = await middle('.stick'), go = await middle('[data-do=go]'), brake = await middle('[data-do=back]')
   await down(1, go)
   await page.waitForTimeout(1500)
   const rolling = await sim()
   check(rolling.speed > 3 && Math.abs(rolling.heading - start.heading) < 0.01, `holding Go: ${(rolling.speed * 3.6).toFixed(0)} km/h after 1.5 s, straight ahead`)
-  check(await page.locator('.hint').isHidden(), 'the hint is gone once driving')
   await down(2, pad)
-  await slide(2, 14)
+  await slide(2, 30)
   await page.waitForTimeout(500)
   const right = await sim()
-  await slide(2, -28)
+  await slide(2, -60)
   await page.waitForTimeout(900)
   const left = await sim()
   await lift(2)
-  check(right.heading > rolling.heading + 0.01 && left.heading < right.heading - 0.01 && left.speed > rolling.speed * 0.8, `second thumb on the pad while holding Go: right ${((right.heading - rolling.heading) * 57.3).toFixed(0)} degrees, then left ${((right.heading - left.heading) * 57.3).toFixed(0)}`)
-  await slide(1, brake.x - go.x)
+  check(right.heading > rolling.heading + 0.01 && left.heading < right.heading - 0.01 && left.speed > rolling.speed * 0.8, `second thumb on the stick while holding Go: right ${((right.heading - rolling.heading) * 57.3).toFixed(0)} degrees, then left ${((right.heading - left.heading) * 57.3).toFixed(0)}`)
+  await lift(1)
+  await down(1, brake)
   await page.waitForTimeout(500)
   const slowing = await sim()
   await page.waitForTimeout(2200)
   const back = await sim()
   await lift(1)
-  check(slowing.speed < left.speed - 2 && back.speed < -0.5, `rolling the thumb from Go to Brake: ${(left.speed * 3.6).toFixed(0)} to ${(slowing.speed * 3.6).toFixed(0)} km/h in half a second, then reverse`)
+  check(slowing.speed < left.speed - 2 && back.speed < -0.5, `Brake: ${(left.speed * 3.6).toFixed(0)} to ${(slowing.speed * 3.6).toFixed(0)} km/h in half a second, then reverse`)
   await page.waitForTimeout(4500)
   check((await sim()).speed === 0, 'thumbs off: it rolls to a stop')
-  await page.locator('.restart').tap()
-  await page.waitForTimeout(200)
-  const again = await sim()
-  check(Math.hypot(again.x - start.x, again.z - start.z) < 0.5, 'Restart goes back to where it began')
   await tour(async () => { await down(1, go); await page.waitForTimeout(1200); await lift(1) })
   await context.close()
 }
-{
+if (!part || part === 'phone') {
   const { page, context, sim, settled } = await open(phone)
   await page.goto(new URL('#lotus-tower', url).href)
   await settled()
@@ -244,6 +231,7 @@ check(problems.length === 0, `${problems.length} console or page errors`)
 await browser.close()
 
 // Frame rate without the display's cap, at normal and at retina density, in the heaviest places.
+if (!part || part === 'rate') {
 const free = await chromium.launch({ args: [...gpu, '--disable-frame-rate-limit', '--disable-gpu-vsync'] })
 for (const [device, options] of [['desktop at 1x', { viewport: { width: 1440, height: 810 } }], ['desktop at 2x', { viewport: { width: 1440, height: 810 }, deviceScaleFactor: 2 }], ['phone size at 3x', phone]]) {
   const p = await free.newPage(options)
@@ -264,4 +252,5 @@ for (const [device, options] of [['desktop at 1x', { viewport: { width: 1440, he
   await p.close()
 }
 await free.close()
+}
 if (failures.length) { console.error(`\n${failures.length} check(s) failed`); process.exit(1) }

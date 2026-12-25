@@ -7,6 +7,7 @@ import { contactShade } from '../world/model'
 import type { Crowd } from './models'
 import { driving, riding, sit, type Helm } from './seating'
 import { Skeleton, type Clip } from './Skeleton'
+import { act, pistol, type Act } from './acting'
 import { looks, persona, type Look, type Persona, type Role } from './wardrobe'
 
 const NEAR = 15 // metres from the camera, through a normal lens; beyond, a tenth of the triangles does
@@ -86,8 +87,8 @@ class Batch {
   }
 }
 
-/** Somebody on foot. `air` is how high they jumped. */
-export interface Walker { x: number; y: number; z: number; heading: number; speed: number; air?: number }
+/** Somebody on foot. `air` is how high off the ground they are. */
+export interface Walker { x: number; y: number; z: number; heading: number; speed: number; air?: number; act?: Act }
 export interface Seat { matrix: Matrix4; helm: Helm }
 interface Life {
   who: Persona
@@ -115,6 +116,8 @@ export class People {
   private readonly lives = new Map<number, Life>()
   private readonly shade: InstancedMesh
   private readonly phones = new InstancedMesh(new BoxGeometry(0.072, 0.009, 0.15).rotateY(0.6), new MeshStandardMaterial({ color: '#101114', roughness: 0.25 }), 32)
+  private readonly guns = new InstancedMesh(pistol(), new MeshStandardMaterial({ color: '#15161a', roughness: 0.38, metalness: 0.6 }), 24)
+  private readonly bags = new InstancedMesh(new BoxGeometry(0.2, 0.28, 0.44), new MeshStandardMaterial({ color: '#2b2f26', roughness: 0.9 }), 4)
   private readonly frustum = new Frustum()
   private readonly sphere = new Sphere(new Vector3(), 1.3)
   private camera!: PerspectiveCamera
@@ -132,9 +135,11 @@ export class People {
     const patch = contactShade()
     this.shade = new InstancedMesh(patch.geometry, patch.material, MOST)
     this.shade.frustumCulled = false
-    this.phones.frustumCulled = false
-    this.phones.castShadow = true
-    scene.add(this.shade, this.phones)
+    for (const prop of [this.phones, this.guns, this.bags]) {
+      prop.frustumCulled = false
+      prop.castShadow = true
+    }
+    scene.add(this.shade, this.phones, this.guns, this.bags)
   }
 
   begin(camera: PerspectiveCamera) {
@@ -143,15 +148,15 @@ export class People {
     this.frustum.setFromProjectionMatrix(place.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     for (const { near, far } of Object.values(this.batches)) near.mesh.count = far.mesh.count = 0
     for (const life of this.lives.values()) life.seen = false
-    this.count = this.shade.count = this.phones.count = 0
+    this.count = this.shade.count = this.phones.count = this.guns.count = this.bags.count = 0
   }
 
-  /** `id` tells people apart from frame to frame; who they are only depends on it and on their role. */
-  private life(id: number, role: Role | 'player' | 'officer') {
+  /** `id` tells people apart from frame to frame. Who they are only depends on `as` and on their role. */
+  private life(id: number, role: Role | 'player' | 'officer', as = id) {
     let life = this.lives.get(id)
     if (!life) {
-      const who = persona(id, role), rgb = (dye: string) => [...color.set(dye).toArray(), 1]
-      life = { who, dyes: [...rgb(who.dyes[0]), ...rgb(who.dyes[1]), ...who.skin, 1], round: (id * 0.37) % 1, clock: Math.abs(id * 1.7) % 60, speed: 0, walks: 0, flies: 0, glance: 0, seen: true }
+      const who = persona(as, role), rgb = (dye: string) => [...color.set(dye).toArray(), 1]
+      life = { who, dyes: [...rgb(who.dyes[0]), ...rgb(who.dyes[1]), ...who.skin, 1], round: (as * 0.37) % 1, clock: Math.abs(as * 1.7) % 60, speed: 0, walks: 0, flies: 0, glance: 0, seen: true }
       this.lives.set(id, life)
     }
     life.seen = true
@@ -173,20 +178,20 @@ export class People {
     this.batches[life.who.look][near ? 'near' : 'far'].put(scaled, this.count++)
   }
 
-  walk(id: number, role: Role | 'player', { x, y, z, heading, speed, air = 0 }: Walker, dt: number) {
-    const life = this.life(id, role), { who } = life, { tracks } = this.body, ease = Math.min(1, dt * 9)
+  walk(id: number, role: Role | 'player' | 'officer', { x, y, z, heading, speed, air = 0, act: does }: Walker, dt: number, as = id) {
+    const life = this.life(id, role, as), { who } = life, { tracks } = this.body, ease = Math.min(1, dt * 9)
     life.speed += (speed - life.speed) * ease
-    life.walks += ((speed > 0.05 ? 1 : 0) - life.walks) * ease
+    life.walks += ((Math.abs(speed) > 0.05 ? 1 : 0) - life.walks) * ease
     life.flies += ((air > 0.04 ? 1 : 0) - life.flies) * Math.min(1, dt * 14)
     life.clock += dt
     // Between walking and running the stride grows, and the mix of both makes one of any length.
-    const pace = Math.max(0, life.speed) / who.scale, length = pace / cadence(pace)
+    const pace = Math.abs(life.speed) / who.scale, length = pace / cadence(pace)
     const short = tracks[who.gait].speed * tracks[who.gait].seconds, long = tracks.jog.speed * tracks.jog.seconds
     const runs = MathUtils.clamp((length - short) / (long - short), 0, 1)
-    life.round += (dt * pace) / (short + (long - short) * runs)
+    life.round += (Math.sign(life.speed) * dt * pace) / (short + (long - short) * runs)
     const away = this.away(x, y + 0.9, z)
     if (away === null || this.count === MOST) return
-    const { body } = this, stands = 1 - life.walks, grounded = 1 - life.flies, pause = who.pause
+    const { body } = this, stands = 1 - life.walks, grounded = 1 - life.flies, pause = does ? (does.phone ? 'phone' : 'idle') : who.pause
     body.begin(looks[who.look])
     body.add(pause, life.clock / tracks[pause].seconds, stands * grounded)
     body.add(who.gait, life.round, life.walks * (1 - runs) * grounded)
@@ -196,17 +201,25 @@ export class People {
     const calls = pause === 'phone' && stands > 0.5
     if (calls) body.listen()
     place.makeRotationY(-heading).setPosition(x, y + air, z)
+    if (does) act(body, does, place)
     this.put(life, place, away < this.near)
     if (calls && away < this.near && this.phones.count < 32)
       this.phones.setMatrixAt(this.phones.count++, held.multiplyMatrices(scaled, body.carried('hand_r', 0.085, -0.036, -0.012, carried)))
-    place.scale(size.set(0.36, 1, 0.3))
-    place.elements[13] = y + 0.02
-    this.shade.setMatrixAt(this.shade.count++, place)
+    if (does?.gun) this.arm()
+    if (does?.bag && this.bags.count < 4) this.bags.setMatrixAt(this.bags.count++, held.multiplyMatrices(scaled, body.carried('hand_l', -0.24, 0, 0, carried)))
+    const flat = does?.fall ? 1 + does.fall * 1.6 : 1
+    place.makeRotationY(-heading).setPosition(x, y + 0.02, z)
+    if (does?.fall) place.multiply(held.makeTranslation(0, 0, (does.back ? 0.8 : -0.8) * does.fall))
+    this.shade.setMatrixAt(this.shade.count++, place.scale(size.set(0.36, 1, 0.3 * flat)))
+  }
+  /** Put a pistol in the right hand of whoever was drawn last. */
+  private arm() {
+    if (this.guns.count < 24) this.guns.setMatrixAt(this.guns.count++, held.multiplyMatrices(scaled, this.body.carried('hand_r', 0.09, -0.03, -0.01, carried)))
   }
 
   /** `helm` for whoever drives. `aside` moves them along a bench. Passengers without a word to say look out of the window. */
-  sit(id: number, role: Role | 'player' | 'officer', kind: Kind, seat: Seat, dt: number, drives: boolean, aside = 0) {
-    const life = this.life(id, role), { body } = this, { who } = life, { elements } = seat.matrix
+  sit(id: number, role: Role | 'player' | 'officer', kind: Kind, seat: Seat, dt: number, drives: boolean, aside = 0, does?: Act, as = id) {
+    const life = this.life(id, role, as), { body } = this, { who } = life, { elements } = seat.matrix
     life.clock += dt
     const away = this.away(elements[12], elements[13] + 0.4, elements[14])
     if (away === null || this.count === MOST) return
@@ -216,7 +229,9 @@ export class People {
     body.begin(looks[who.look])
     body.add(clip, life.clock / body.tracks[clip].seconds, 1)
     sit(body, spot, who.scale, aside, life.glance, drives ? seat.helm : undefined)
+    if (does) act(body, does, seat.matrix)
     this.put(life, seat.matrix, away < this.near)
+    if (does?.gun) this.arm()
   }
 
   /** Forget what everybody was doing, so that the same scene looks the same again. */
@@ -230,7 +245,7 @@ export class People {
       near.finish()
       far.finish()
     }
-    for (const mesh of [this.shade, this.phones]) {
+    for (const mesh of [this.shade, this.phones, this.guns, this.bags]) {
       mesh.visible = mesh.count > 0
       mesh.instanceMatrix.needsUpdate = true
     }

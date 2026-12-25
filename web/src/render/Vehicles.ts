@@ -1,8 +1,8 @@
 import {
-  Color, DoubleSide, DynamicDrawUsage, FrontSide, Frustum, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial, Sphere, Vector3,
+  BoxGeometry, Color, DoubleSide, DynamicDrawUsage, FrontSide, Frustum, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Sphere, Vector2, Vector3,
   type BufferGeometry, type PerspectiveCamera, type Scene,
 } from 'three'
-import { bike, handling, type Car, type Ground, type Kind } from '../game/Handling'
+import { bike, handling, type Car, type Ground, type Kind, type Spec } from '../game/Handling'
 import { contactShade } from '../world/model'
 import type { Garage, Part, VehicleModel } from './models'
 import type { Seat } from './People'
@@ -13,23 +13,35 @@ const parts: Part[] = ['body', 'glass', 'wheel', 'steer', 'far']
 
 /**
  * The atlas holds the colour, and next to it (R) how much of the owner's paint shows, (G) roughness and (B) metal. Vertices carry
- * ambient occlusion and what kind of lamp they are, over 8. `state` is how hard this one brakes and which strobe is lit.
+ * ambient occlusion and what kind of lamp they are, over 8. `state` is how hard this one brakes and which strobe is lit, or BURNT.
+ * `dent` is how far the front, back, left and right are pushed in; `extent` half the length and half the width.
  */
-function paintwork(skin: MeshStandardMaterial, glass: boolean) {
+function paintwork(skin: MeshStandardMaterial, glass: boolean, extent: Vector2) {
   const { map, roughnessMap, normalMap } = skin
   const material = new MeshStandardMaterial({ map, roughnessMap, normalMap, side: glass ? FrontSide : DoubleSide, transparent: glass, depthWrite: !glass, envMapIntensity: glass ? 1.5 : 1 })
   for (const texture of [map, roughnessMap, normalMap]) if (texture) texture.anisotropy = 4
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.extent = { value: extent }
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 _finish;\nattribute vec2 state;\nvarying vec2 vFinish;\nvarying vec2 vState;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish = _finish; vState = state;')
+      .replace('#include <common>', '#include <common>\nuniform vec2 extent;\nattribute vec2 _finish;\nattribute vec2 state;\nattribute vec4 dent;\nvarying vec2 vFinish;\nvarying vec2 vState;')
+      .replace('#include <beginnormal_vertex>', /* glsl */ `#include <beginnormal_vertex>
+        vec4 bent = dent * vec4(smoothstep(0.3, 1.0, -position.z / extent.x), smoothstep(0.3, 1.0, position.z / extent.x), smoothstep(0.3, 1.0, -position.x / extent.y), smoothstep(0.3, 1.0, position.x / extent.y));
+        vec3 crease = vec3(sin(position.y * 13.0 + position.z * 9.0), sin(position.x * 11.0 + position.z * 7.0), sin(position.x * 9.0 + position.y * 15.0));
+        objectNormal = normalize(objectNormal + crease * 0.8 * min(1.0, dot(bent, vec4(1.0))));`)
+      .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+        vFinish = _finish; vState = state;
+        float crumple = 0.62 + 0.38 * crease.y * crease.z;
+        transformed.z += (bent.x - bent.y) * crumple * min(0.62, extent.x * 0.3);
+        transformed.x += (bent.z - bent.w) * crumple * min(0.3, extent.y * 0.36);
+        transformed.y += (bent.x + bent.y) * 0.16 * (crease.x * 0.5 + 0.2) * smoothstep(0.3, 0.7, position.y);`)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vFinish;\nvarying vec2 vState;')
       .replace('#include <color_fragment>', /* glsl */ `
         vec4 orm = texture2D(roughnessMap, vRoughnessMapUv);
         #ifdef USE_COLOR
           diffuseColor.rgb *= mix(vec3(1.0), vColor.rgb, orm.r);
-        #endif`)
+        #endif
+        if (vState.y > 8.5) { diffuseColor.rgb = mix(vec3(0.012), diffuseColor.rgb, 0.05); orm = vec4(0.0, 0.95, 0.0, 1.0); }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(orm.g, min(orm.g, 0.15), orm.r);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = orm.b;')
       .replace('#include <emissivemap_fragment>', /* glsl */ `
@@ -39,7 +51,8 @@ function paintwork(skin: MeshStandardMaterial, glass: boolean) {
         if (lamp == 2) totalEmissiveRadiance += (0.05 + lens) * vec3(1.0, 0.12, 0.08) * (0.25 + 2.2 * night + 9.0 * vState.x);
         if (lamp == 3) totalEmissiveRadiance += lens * (0.12 + night * 0.5);
         if (lamp >= 4) totalEmissiveRadiance += lens * (int(vState.y + 0.5) == lamp ? 16.0 : 0.1);
-        totalEmissiveRadiance += lens * (0.115 * night);`)
+        totalEmissiveRadiance += lens * (0.115 * night);
+        if (vState.y > 8.5) totalEmissiveRadiance = vec3(0.0);`)
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= vFinish.x;\nreflectedLight.indirectSpecular *= vFinish.x * vFinish.x;\nreflectedLight.directSpecular *= smoothstep(0.1, 0.5, vFinish.x);')
     if (glass) shader.fragmentShader = shader.fragmentShader
       // Reflections stay as strong as they are, however clear the pane.
@@ -49,20 +62,27 @@ function paintwork(skin: MeshStandardMaterial, glass: boolean) {
   return material
 }
 
+const BURNT = 9
+export type Dents = [front: number, back: number, left: number, right: number]
+const whole: Dents = [0, 0, 0, 0]
+/** What a crash or a siren adds to a vehicle. */
+export interface State { flashing?: boolean; dents?: Dents; burnt?: boolean }
+
 class Batch {
   readonly meshes = {} as Partial<Record<Part, InstancedMesh>>
   private readonly states = {} as Partial<Record<Part, InstancedBufferAttribute>>
-  constructor(scene: Scene, readonly model: VehicleModel) {
-    const solid = paintwork(model.skin, false), clear = paintwork(model.skin, true)
+  private readonly dents = {} as Partial<Record<Part, InstancedBufferAttribute>>
+  constructor(scene: Scene, readonly model: VehicleModel, { span, radius }: Spec) {
+    const extent = new Vector2(span + radius, radius), solid = paintwork(model.skin, false, extent), clear = paintwork(model.skin, true, extent)
     for (const part of parts) {
       const geometry: BufferGeometry | undefined = model.parts[part]
       if (!geometry) continue
       const room = MOST * (part === 'wheel' ? model.hubs.length : 1)
       const mesh = new InstancedMesh(geometry, part === 'glass' ? clear : solid, room)
-      const state = new InstancedBufferAttribute(new Float32Array(room * 2), 2)
+      const state = new InstancedBufferAttribute(new Float32Array(room * 2), 2), dent = new InstancedBufferAttribute(new Float32Array(room * 4), 4)
       geometry.setAttribute('state', state)
-      mesh.instanceMatrix.setUsage(DynamicDrawUsage)
-      state.setUsage(DynamicDrawUsage)
+      geometry.setAttribute('dent', dent)
+      for (const attribute of [mesh.instanceMatrix, state, dent]) attribute.setUsage(DynamicDrawUsage)
       mesh.setColorAt(0, white)
       mesh.frustumCulled = false
       mesh.castShadow = part !== 'glass'
@@ -71,13 +91,15 @@ class Batch {
       scene.add(mesh)
       this.meshes[part] = mesh
       this.states[part] = state
+      this.dents[part] = dent
     }
   }
-  put(part: Part, matrix: Matrix4, color: Color, brake: number, strobe: number) {
+  put(part: Part, matrix: Matrix4, color: Color, brake: number, strobe: number, dents: Dents = whole) {
     const mesh = this.meshes[part]
     if (!mesh || mesh.count === mesh.instanceMatrix.count) return
     mesh.setMatrixAt(mesh.count, matrix)
     mesh.setColorAt(mesh.count, color)
+    this.dents[part]!.setXYZW(mesh.count, ...dents)
     this.states[part]!.setXY(mesh.count++, brake, strobe)
   }
   begin() {
@@ -89,13 +111,13 @@ class Batch {
       if (!mesh) continue
       mesh.visible = mesh.count > 0
       if (!mesh.visible) continue
-      mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = this.states[part]!.needsUpdate = true
+      mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = this.states[part]!.needsUpdate = this.dents[part]!.needsUpdate = true
     }
   }
 }
 
 interface Pose { travel: number; steer: number; pitch: number; lean: number; speed: number; body: Matrix4; level: number; seen: boolean }
-const white = new Color('#ffffff')
+const white = new Color('#ffffff'), beacons = [[new Color('#3a0705'), new Color('#ff2114').multiplyScalar(9)], [new Color('#050d3a'), new Color('#1f45ff').multiplyScalar(11)]]
 const chassis = new Matrix4(), body = new Matrix4(), fork = new Matrix4(), wheel = new Matrix4(), turn = new Matrix4(), size = new Vector3()
 const place = new Matrix4(), pivot = new Vector3(), spot = new Vector3()
 const clamp = (n: number, limit: number) => Math.max(-limit, Math.min(limit, n))
@@ -108,27 +130,31 @@ export class Vehicles {
   private readonly poses = new Map<number, Pose>()
   private readonly colors = new Map<string, Color>()
   private readonly shade: InstancedMesh
+  /** Red and blue on the roof of police cars. */
+  private readonly lights = new InstancedMesh(new BoxGeometry(0.44, 0.1, 0.24), new MeshBasicMaterial(), 24)
   private readonly frustum = new Frustum()
   private readonly sphere = new Sphere()
   private camera!: PerspectiveCamera
   constructor(scene: Scene, private ground: Ground, garage: Garage) {
-    this.batches = Object.fromEntries(Object.entries(garage).map(([kind, model]) => [kind, new Batch(scene, model)])) as Record<Kind, Batch>
+    this.batches = Object.fromEntries(Object.entries(garage).map(([kind, model]) => [kind, new Batch(scene, model, handling[kind as Kind])])) as Record<Kind, Batch>
     const patch = contactShade()
     this.shade = new InstancedMesh(patch.geometry, patch.material, 128)
     this.shade.frustumCulled = false
-    scene.add(this.shade)
+    this.lights.setColorAt(0, white)
+    this.lights.frustumCulled = false
+    scene.add(this.shade, this.lights)
   }
 
   begin(camera: PerspectiveCamera) {
     this.camera = camera
     this.frustum.setFromProjectionMatrix(turn.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     for (const batch of Object.values(this.batches)) batch.begin()
-    this.shade.count = 0
+    this.shade.count = this.lights.count = 0
     for (const pose of this.poses.values()) pose.seen = false
   }
 
   /** `id` tells vehicles apart from frame to frame. */
-  draw(id: number, car: Car, dt: number, flashing = false) {
+  draw(id: number, car: Car, dt: number, { flashing = false, dents, burnt }: State = {}) {
     const { kind, x, y, z } = car, spec = handling[kind], batch = this.batches[kind], { model } = batch, { ground, camera } = this
     let pose = this.poses.get(id)
     if (!pose) this.poses.set(id, (pose = { travel: 0, steer: car.steer, pitch: 0, lean: 0, speed: car.speed, body: new Matrix4(), level: 0, seen: true }))
@@ -162,10 +188,14 @@ export class Vehicles {
 
     let color = this.colors.get(car.color)
     if (!color) this.colors.set(car.color, (color = new Color(car.color)))
-    const brake = car.braking ? 1 : 0, strobe = flashing ? 4 + (Math.floor(performance.now() / 125) % 2) : 0
-    if (pose.level === 1) return batch.put('far', body, color, brake, strobe)
-    batch.put('body', body, color, brake, strobe)
-    batch.put('glass', body, color, brake, strobe)
+    const beat = Math.floor(performance.now() / 125) % 2, brake = car.braking ? 1 : 0, strobe = burnt ? BURNT : flashing ? 4 + beat : 0
+    if (kind !== 'police' && flashing && this.lights.count < 23) for (const side of [0, 1]) {
+      this.lights.setMatrixAt(this.lights.count, turn.makeTranslation(side ? 0.23 : -0.23, spec.tall + 0.03, 0.15).premultiply(body))
+      this.lights.setColorAt(this.lights.count++, beacons[side][side === beat ? 1 : 0])
+    }
+    if (pose.level === 1) return batch.put('far', body, color, brake, strobe, dents)
+    batch.put('body', body, color, brake, strobe, dents)
+    if (!burnt) batch.put('glass', body, color, brake, strobe, dents)
     const bars = barred(kind), angle = -pose.steer * (bars ? 1 : 7)
     fork.makeRotationAxis(model.axis, angle).setPosition(model.pivot)
     batch.put('steer', wheel.multiplyMatrices(body, fork), color, brake, strobe)
@@ -177,7 +207,7 @@ export class Vehicles {
       }
       wheel.multiply(turn.makeRotationX(-pose.travel / model.r))
       if (at.x < -0.01) wheel.multiply(turn.makeRotationY(Math.PI)) // only the right one is modelled
-      batch.put('wheel', wheel, color, 0, 0)
+      batch.put('wheel', wheel, color, 0, burnt ? BURNT : 0)
     }
   }
 
@@ -197,8 +227,11 @@ export class Vehicles {
 
   finish() {
     for (const batch of Object.values(this.batches)) batch.finish()
-    this.shade.visible = this.shade.count > 0
-    this.shade.instanceMatrix.needsUpdate = true
+    for (const mesh of [this.shade, this.lights]) {
+      mesh.visible = mesh.count > 0
+      mesh.instanceMatrix.needsUpdate = true
+    }
+    this.lights.instanceColor!.needsUpdate = true
     for (const [id, pose] of this.poses) if (!pose.seen) this.poses.delete(id)
   }
 }

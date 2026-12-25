@@ -116,6 +116,16 @@ export class Roads {
     }
   }
 
+  /** The edge of the nearest road, on the side where one drives, and which way that goes. */
+  kerb(p: Point, inset = 1.5): Point & { heading: number } {
+    let best = this.segments[0], at: Point = p, gap = Infinity
+    for (const line of this.segments) {
+      const dot = (p.x - line.a.x) * Math.sin(line.heading) - (p.z - line.a.z) * Math.cos(line.heading), on = along(line.a, line.heading, Math.min(line.length, Math.max(0, dot))), d = distance(on, p) - line.half * 0.5
+      if (d < gap) { gap = d; best = line; at = on }
+    }
+    return { ...along(at, best.heading, 0, -Math.max(0, best.half - inset)), heading: best.heading }
+  }
+
   /** Constrain the extra drivable strip to the roads actually represented in the backdrop. */
   constrain(p: Point) {
     if (p.z <= 1329) return
@@ -168,7 +178,7 @@ export class Roads {
       if (cost > (best.get(node)?.get(road) ?? Infinity)) continue
       for (const link of node.links) {
         if (!lawless && (link.wrong || link.to === step.from?.node || (link.road !== road && this.forbidden(step, link.road)))) continue
-        const next = cost + link.length * (link.wrong ? 3 : 1)
+        const next = cost + link.length * (link.wrong ? 1.4 : 1)
         let seen = best.get(link.to)
         if (!seen) best.set(link.to, (seen = new Map()))
         if (next >= (seen.get(link.road) ?? Infinity)) continue

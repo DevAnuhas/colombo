@@ -140,7 +140,10 @@ export class Lighting {
     return times[this.index]
   }
   next() {
-    this.index = (this.index + 1) % 3
+    this.pick(times[(this.index + 1) % 3])
+  }
+  pick(name: (typeof times)[number]) {
+    this.index = times.indexOf(name)
     this.elapsed = 0
   }
   update(dt: number, eye: Vector3) {

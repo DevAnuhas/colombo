@@ -1,7 +1,7 @@
 // Hours of driving without a browser: ambient traffic around a parked and a moving player, then random drives into
 // everything, then a trip over every bridge and flyover. Fails on vehicles that overlap, jam, run a red light or go the
 // wrong way down a one-way street, on a tuk-tuk that gets stuck, and on a deck that is not a smooth, clear road.
-// Usage: pnpm soak [traffic|drives|bridges] [seed of the traffic, to run the three in parallel]
+// Usage: pnpm soak [traffic|drives|bridges] [seed], to run the parts next to each other: traffic has 4, 11 and 12, drives 1, 2 and 3
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { inflateRawSync } from 'node:zlib'
@@ -9,6 +9,7 @@ import { runnerImport } from 'vite'
 import { bearing, extend, keepLeft, lanesOf, turn, walk } from './streets.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url)), tiles = `${root}web/public/tiles/`, only = process.argv[2]
+const seedsOf = (all) => (process.argv[3] ? [Number(process.argv[3])] : all)
 const failures = []
 const check = (ok, text) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${text}`); if (!ok) failures.push(text) }
 
@@ -83,7 +84,7 @@ function wrongWay(c) {
 }
 
 if (!only || only === 'traffic') {
-  const SECONDS = 300, WARM_UP = 10, seeds = process.argv[3] ? [Number(process.argv[3])] : [4, 11, 12]
+  const SECONDS = 300, WARM_UP = 10, seeds = seedsOf([4, 11, 12])
   let overlaps = 0, closest = Infinity, longest = 0, strays = 0, samples = 0, jumped = 0, passed = 0, against = 0
   for (const seed of seeds) for (const [name, x, z, heading, speed] of [
     ['Galle Face, parked in the lane', 74.8, 425.6, -0.35, 0], ['Galle Face, parked aside', 40, 425.6, -0.35, 0], ['Pettah, parked aside', 1020, -1090, 0.14, 0],
@@ -167,13 +168,15 @@ const { x0, z0, n } = manifest.grid, span = n * manifest.tileSize, bounds = { x0
 // --- Driving into things ---------------------------------------------------------------------------------------------
 
 if (!only || only === 'drives') {
-  const DRIVES = 1500, SECONDS = 40, R = dice(1)
+  const EACH = 500, SECONDS = 40, seeds = seedsOf([1, 2, 3]), DRIVES = EACH * seeds.length
+  let R
   const starts = roads.filter(({ up }) => !up).flatMap(({ pts }) => { const out = []; for (let i = 0; i + 3 < pts.length; i += 2) out.push([(pts[i] + pts[i + 2]) / 2, (pts[i + 1] + pts[i + 3]) / 2, Math.atan2(pts[i + 2] - pts[i], pts[i + 1] - pts[i + 3])]); return out })
     .filter(([x, z]) => x > bounds.x0 && x < bounds.x1 && z > bounds.z0 && z < bounds.z1 && !collision.circle(x, z, 1.5))
   const crossed = (ax, az, bx, bz, cx, cz, dx, dz) => ((bx - ax) * (cz - az) - (bz - az) * (cx - ax)) * ((bx - ax) * (dz - az) - (bz - az) * (dx - ax)) < 0 && ((dx - cx) * (az - cz) - (dz - cz) * (ax - cx)) * ((dx - cx) * (bz - cz) - (dz - cz) * (bx - cx)) < 0
   let trapped = 0, through = 0, deepest = 0, hits = 0, longest = 0, still = 0, metres = 0
   const kinds = {}, began = performance.now()
   for (let k = 0; k < DRIVES; k++) {
+    if (k % EACH === 0) R = dice(seeds[k / EACH])
     const [x, z, along] = starts[Math.floor(R() * starts.length)], v = new Vehicle(collision, bounds, rise)
     v.teleport(x, z, along + (R() - 0.5) * 2)
     let steer = 0, was = { x, z }, mark = { x, z, i: 0 }

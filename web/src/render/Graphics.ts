@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { mobile, type Lighting, type Quality } from './Lighting'
 
-const levels = ['High', 'Medium', 'Low'] as const
+export const levels = ['High', 'Medium', 'Low'] as const
 const caps = { High: 1.5, Medium: 1.25, Low: 0.9 }
 
 /** Single HDR scene pass. Only highlights above the emissive threshold bleed into nearby pixels. */
@@ -36,8 +36,8 @@ export class Graphics {
     this.composer.addPass(new OutputPass())
     this.apply()
   }
-  next() {
-    this.quality = levels[(levels.indexOf(this.quality) + 1) % levels.length]
+  pick(quality: Quality) {
+    this.quality = quality
     this.apply()
   }
   /** Hold High at one sharpness whatever the frame rate, and draw the mirror afresh for every frame. */
@@ -71,6 +71,7 @@ export class Graphics {
     this.bloom.setSize(Math.round(w * this.ratio * scale), Math.round(h * this.ratio * scale))
   }
   draw(dt: number, ready: boolean, reflect: () => void) {
+    this.adapt(dt, ready) // first, as another size clears the picture
     const cheap = this.quality === 'Low' || this.skipped
     if (this.pinned || this.frame++ % (cheap ? 4 : this.quality === 'High' ? 2 : 3) === 0) reflect()
     if (cheap) this.renderer.render(this.scene, this.camera)
@@ -78,6 +79,9 @@ export class Graphics {
       this.bloom.threshold = 1.75 - this.light.night * 0.92
       this.composer.render(dt)
     }
+  }
+  /** Measure the frame rate, and draw fewer pixels if it stays low. */
+  private adapt(dt: number, ready: boolean) {
     if (document.hidden || !ready || this.pinned) {
       this.elapsed = this.frames = 0
       return

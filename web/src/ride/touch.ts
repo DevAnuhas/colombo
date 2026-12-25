@@ -1,64 +1,97 @@
-/** Thumb controls: an analog steering pad for the left hand, pedals and restart for the right. */
-import type { Controls } from './Vehicle'
+/** Thumb controls: a stick for the left hand, buttons for the right, and the rest of the picture turns the camera. */
+import { glyphs, svg } from '../ui/icons'
+import type { Action } from './input'
 
-const LOCK = 46 // pixels of thumb travel to full steering
-const DRIFT = 22 // how far from the middle of the pad a thumb may land and still count as straight ahead
-const arrow = (d: string) => `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+export interface Touch { x: number; y: number; pedal: number; sprint: boolean; handbrake: boolean; aim: boolean; fire: boolean; /** Since it was last read. */ tapped: boolean }
+const THROW = 44 // pixels of thumb travel to the end of the stick
 
-export function createTouch(root: HTMLElement, onReset: () => void): Controls {
+export function createTouch(canvas: HTMLCanvasElement, root: HTMLElement, look: (dx: number, dy: number) => void, act: (action: Action) => void): Touch {
   root.insertAdjacentHTML('beforeend', `
-    <div class="pad" role="img" aria-label="Steering pad. Slide your left thumb to steer.">${arrow('M15 5l-7 7 7 7')}<i></i>${arrow('M9 5l7 7-7 7')}</div>
-    <button class="restart" type="button">Restart</button>
-    <div class="pedals"><button type="button" data-pedal="brake">Brake</button><button type="button" data-pedal="go">Go</button></div>`)
-  const state: Controls = { throttle: 0, steer: 0, brake: false }
-  const pad = root.querySelector<HTMLElement>('.pad')!, pedals = root.querySelector<HTMLElement>('.pedals')!, buttons = [...pedals.querySelectorAll('button')]
+    <div class="stick" role="img" aria-label="Stick. Slide your left thumb to steer or walk."><i></i></div>
+    <div class="thumbs driving"><button type="button" data-do="exit">Exit</button><button type="button" data-do="horn">Horn</button><button type="button" data-do="drift">Drift</button><button type="button" data-do="back">Brake</button><button type="button" data-do="go">Go</button></div>
+    <div class="thumbs walking"><button type="button" data-do="jump">Jump</button><button type="button" data-do="enter">Enter</button><button type="button" data-do="swap">Weapon</button><button type="button" data-do="sprint">Run</button><button type="button" data-do="aim">Aim</button><button type="button" data-do="fire"><span>Punch</span><span>Shoot</span></button></div>
+    <button class="halt" type="button" aria-label="Pause">${svg(glyphs.pause)}</button>`)
+  const state: Touch = { x: 0, y: 0, pedal: 0, sprint: false, handbrake: false, aim: false, fire: false, tapped: false }
 
-  /** Follow every finger that lands on `area` until it lifts, wherever it slides to. */
-  const follow = (area: HTMLElement, down: (e: PointerEvent) => void, move: (e: PointerEvent) => void, up: (id: number) => void) => {
+  /** Follow fingers that land on `area` until they lift, wherever they slide to. */
+  const follow = (area: HTMLElement, { down, move, up }: { down?: (e: PointerEvent) => void; move?: (e: PointerEvent) => void; up?: (id: number) => void }) => {
     const fingers = new Set<number>()
     area.addEventListener('pointerdown', (e) => {
-      if (e.button) return
+      if (e.button || (area === canvas && e.pointerType !== 'touch')) return
       area.setPointerCapture(e.pointerId)
       fingers.add(e.pointerId)
-      down(e)
-      move(e)
+      down?.(e)
     })
-    area.addEventListener('pointermove', (e) => { if (fingers.has(e.pointerId)) move(e) })
-    const lift = (id: number) => { if (fingers.delete(id)) up(id) }
+    area.addEventListener('pointermove', (e) => { if (fingers.has(e.pointerId)) move?.(e) })
+    const lift = (id: number) => { if (fingers.delete(id)) up?.(id) }
     for (const end of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) area.addEventListener(end, (e) => lift(e.pointerId))
     addEventListener('blur', () => { for (const id of fingers) lift(id) })
-    area.addEventListener('contextmenu', (e) => e.preventDefault()) // a long press is a held pedal
+    area.addEventListener('contextmenu', (e) => e.preventDefault()) // a long press is a held button
   }
 
-  let centre = 0, thumb = -1
-  follow(pad, (e) => {
-    const box = pad.getBoundingClientRect(), middle = box.left + box.width / 2
-    centre = Math.max(middle - DRIFT, Math.min(middle + DRIFT, e.clientX))
-    thumb = e.pointerId
-  }, (e) => {
+  const stick = root.querySelector<HTMLElement>('.stick')!
+  let thumb = -1, cx = 0, cy = 0
+  const lean = (e: PointerEvent) => {
     if (e.pointerId !== thumb) return
-    const slide = Math.max(-1, Math.min(1, (e.clientX - centre) / LOCK))
-    state.steer = Math.sign(slide) * Math.abs(slide) ** 1.4 // gentle near the middle
-    pad.style.setProperty('--slide', slide.toFixed(2))
-  }, (id) => {
-    if (id !== thumb) return
-    state.steer = 0
-    pad.style.setProperty('--slide', '0')
+    let x = (e.clientX - cx) / THROW, y = (e.clientY - cy) / THROW
+    const far = Math.hypot(x, y)
+    if (far > 1) { x /= far; y /= far }
+    const soft = (v: number) => (Math.abs(v) < 0.12 ? 0 : Math.sign(v) * Math.abs(v) ** 1.3) // gentle near the middle
+    state.x = soft(x)
+    state.y = -soft(y)
+    stick.style.setProperty('--x', x.toFixed(2))
+    stick.style.setProperty('--y', y.toFixed(2))
+  }
+  follow(stick, {
+    down(e) {
+      const box = stick.getBoundingClientRect()
+      thumb = e.pointerId
+      cx = box.left + box.width / 2
+      cy = box.top + box.height / 2
+      lean(e)
+    },
+    move: lean,
+    up(id) {
+      if (id !== thumb) return
+      state.x = state.y = 0
+      stick.style.setProperty('--x', '0')
+      stick.style.setProperty('--y', '0')
+    },
   })
 
-  /** Which pedal each finger is on. A thumb can roll from one to the other without lifting. */
-  const pressed = new Map<number, string>()
-  const press = () => {
-    const down = new Set(pressed.values())
-    for (const b of buttons) b.toggleAttribute('data-down', down.has(b.dataset.pedal!))
-    state.throttle = down.has('brake') && !root.classList.contains('on-foot') ? -1 : down.has('go') ? 1 : 0 // the brake pedal reverses once stopped, like S
-  }
-  follow(pedals, () => {}, (e) => {
-    const off = (b: HTMLElement) => { const box = b.getBoundingClientRect(); return Math.hypot(e.clientX - box.left - box.width / 2, e.clientY - box.top - box.height / 2) - box.width / 2 }
-    pressed.set(e.pointerId, buttons.reduce((a, b) => (off(b) < off(a) ? b : a)).dataset.pedal!)
-    press()
-  }, (id) => { pressed.delete(id); press() })
+  const last = new Map<number, [number, number]>()
+  follow(canvas, {
+    down: (e) => last.set(e.pointerId, [e.clientX, e.clientY]),
+    move(e) {
+      const [x, y] = last.get(e.pointerId)!
+      look(e.clientX - x, e.clientY - y)
+      last.set(e.pointerId, [e.clientX, e.clientY])
+    },
+    up: (id) => last.delete(id),
+  })
 
-  root.querySelector('.restart')!.addEventListener('click', onReset)
+  const hold: Record<string, (on: boolean) => unknown> = {
+    go: (on) => (state.pedal = on ? 1 : 0),
+    back: (on) => (state.pedal = on ? -1 : 0), // reverses once stopped, like S
+    drift: (on) => (state.handbrake = on),
+    sprint: (on) => (state.sprint = on),
+    fire(on) { state.fire = on; if (on) state.tapped = true },
+    exit: (on) => on && act('interact'),
+    enter: (on) => on && act('interact'),
+    horn: (on) => on && act('horn'),
+    jump: (on) => on && act('jump'),
+    swap: (on) => on && act('swap'),
+    aim: (on) => on && (state.aim = !state.aim),
+  }
+  for (const button of root.querySelectorAll<HTMLButtonElement>('.thumbs button')) {
+    const does = hold[button.dataset.do!]
+    follow(button, {
+      down() { button.dataset.down = ''; does(true); if (button.dataset.do === 'aim') button.setAttribute('aria-pressed', String(state.aim)) },
+      // The thumb that fires can aim as well.
+      move(e) { if (button.dataset.do === 'fire' || button.dataset.do === 'aim') look(e.movementX, e.movementY) },
+      up() { delete button.dataset.down; does(false) },
+    })
+  }
+  root.querySelector('.halt')!.addEventListener('click', () => act('pause'))
   return state
 }

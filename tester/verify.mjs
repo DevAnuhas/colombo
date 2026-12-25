@@ -85,7 +85,7 @@ const moving = start.traffic.filter((c) => c.speed > 0.5).length
 check(start.traffic.length >= 40 && start.traffic.length <= 60 && moving >= 40, `${start.traffic.length} ambient vehicles, ${moving} of them moving`)
 await page.waitForTimeout(500)
 await page.screenshot({ path: `${out}desktop-hud.png` })
-check(await page.locator('#hud .credit').isVisible() && !(await page.locator('.thumbs.driving').isVisible()), 'desktop shows the map credit and no thumb controls')
+check(!(await page.locator('.thumbs.driving').isVisible()), 'desktop shows no thumb controls')
 
 // Drive north with real key presses, following the street and braking for traffic like anyone would.
 const scene = JSON.parse(inflateRawSync(await (await fetch(new URL(`tiles/${manifest.scene.file}?v=${manifest.rev}`, url))).bytes())), street = streetAhead(scene, start, 200)

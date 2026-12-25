@@ -19,6 +19,7 @@ import { EVERYTHING, TileStreamer } from './tiles/TileStreamer'
 import type { Manifest } from './tiles/format'
 import { CityMap } from './ui/CityMap'
 import { createHud } from './ui/Hud'
+import { loader } from './ui/Loader'
 import { createMenu } from './ui/Menu'
 import { createRadar } from './ui/Radar'
 import { installHaze } from './world/atmosphere'
@@ -38,7 +39,12 @@ const overlay = document.querySelector<HTMLElement>('#hud')!
 const save = new Save(!TRAILER && !TEST)
 let act: (action: Action) => void = () => {}
 const hud = createHud(overlay, save.settings, (what) => act(what))
-hud.loading('Colombo')
+/** Moves the loading bar once this is there. */
+const count = async <T>(part: Parameters<typeof loader.part>[0], job: Promise<T>) => {
+  const result = await job
+  loader.part(part)
+  return result
+}
 
 async function start() {
   const tilesUrl = new URL('tiles/', document.baseURI).href
@@ -46,6 +52,7 @@ async function start() {
   // Vite answers unknown paths with index.html, so a missing file shows up as the wrong type, not a 404.
   if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error(`Map data did not load (${response.status}).`)
   const manifest = (await response.json()) as Manifest
+  loader.part('map')
 
   installHaze() // patches shader source, so it goes before anything compiles
   const canvas = document.querySelector<HTMLCanvasElement>('#view')!
@@ -58,10 +65,10 @@ async function start() {
   const scene = new Scene(),
     assets = new AssetRegistry()
   const [library, street, garage, crowd] = await Promise.all([
-    createLibrary(renderer),
-    loadScene(`${tilesUrl}${manifest.scene.file}?v=${manifest.rev}`),
-    loadGarage(),
-    loadCrowd(),
+    count('surfaces', createLibrary(renderer)),
+    count('streets', loadScene(`${tilesUrl}${manifest.scene.file}?v=${manifest.rev}`)),
+    loadGarage((share) => loader.part('vehicles', share)),
+    loadCrowd((share) => loader.part('people', share)),
     assets.load(scene),
   ])
   const camera = new PerspectiveCamera(60, 1, 0.4, 9000)
@@ -147,7 +154,9 @@ async function start() {
   resize()
 
   let last = performance.now(),
-    owed = 0
+    owed = 0,
+    drawn = 0, // finished pictures so far
+    revealed = 0 // when the loading screen went
   renderer.setAnimationLoop((now: number) => {
     // the first timestamp can predate `last`: it is when the frame began
     let dt = Math.min(Math.max(0, now - last) / 1000, MAX_CATCH_UP)
@@ -166,15 +175,16 @@ async function start() {
         if ((owed += dt) >= STEP) for (const controls = input.read(!!game.ride); owed >= STEP; owed -= STEP) game.step(STEP, controls, chase.yaw)
       }
     } else {
-      hud.loading(districtAt(player.x, player.z))
+      if (loader.on) loader.part('city', streamer.loadedCount / (streamer.loadedCount + streamer.pendingCount))
+      else hud.loading(districtAt(player.x, player.z))
       waiting = true
     }
     if (fixedView) {
       camera.position.set(...fixedView.from)
       camera.lookAt(...fixedView.to)
     } else if (menu.mode === 'title') {
-      // A slow walk round the tuk-tuk while nobody has pressed Play.
-      const h = spawn.heading + 2.5 + Math.sin(now / 24000) * 0.55
+      // A slow walk round the tuk-tuk while nobody has pressed Play. It starts where assets/poster-*.webp was taken.
+      const h = spawn.heading + 2.5 + Math.sin((now - revealed) / 24000) * 0.55
       camera.position.set(player.x + Math.sin(h) * 5.4, player.y + 1.5, player.z - Math.cos(h) * 5.4)
       const aside = Math.min(1.5, Math.max(0, camera.aspect - 1) * 2) // on a wide screen it stands beside the words
       camera.lookAt(player.x - Math.sin(h) * 6 + Math.cos(h) * aside, player.y + 2.5, player.z + Math.cos(h) * 6 + Math.sin(h) * aside)
@@ -187,6 +197,9 @@ async function start() {
       radar.update(dt, game, chase.yaw)
     }
     paint(now / 1000, dt, !waiting)
+    if (!loader.on) return
+    revealed = now
+    if (!waiting && ++drawn > 3) loader.finish() // the first ones take long
   })
 
   // Normal play exposes state only. The browser tests position the scene to
@@ -247,5 +260,5 @@ declare global {
 start().catch((error: Error) => {
   console.error(error)
   document.documentElement.classList.remove('trailer') // or nobody would see the message
-  hud.fail(error.message)
+  loader.fail(error.message)
 })

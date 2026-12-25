@@ -1,4 +1,4 @@
-# Colombo 3D
+# Colombo Theft Auto
 
 An open-world game in your browser, set in the middle of Colombo. Drive anything you can get into, take jobs, and see how
 far you get with the police behind you. The streets and buildings come from open map data, and there is nothing to install.
@@ -98,11 +98,12 @@ app streams them.
 - Beyond the 3 x 3 km you can drive in, `07_outskirts.py` adds a coarse city from the same map data, 1.5 km deep, so the world has no visible edge.
 - The texture worker combines CC0 WebP scans and procedural layers into texture arrays. Windows and shop interiors are ray-cast in the facade shader.
 - `web/src/street/` holds trees, lamps, bus halts and the traffic, which drives on the left along the mapped roads.
-- Landmark pins and starting spots are in `web/src/places.ts`.
+- The names of the districts are in `web/src/places.ts`.
 - `web/src/game/` is the game. `Sandbox.ts` holds it together and runs in fixed steps of 1/120 s; `Motors.ts` has every vehicle off the rails (yours, parked, police, and traffic somebody hit) with its driver, `Folk.ts` everybody on foot, `Police.ts` stars and patrols, `Player.ts` and `Combat.ts` the fighting, `Jobs.ts` the four jobs, `Save.ts` what is kept in the browser.
 - Ambient traffic follows its lanes (`web/src/street/Traffic.ts`) until something hits it or somebody takes it. Then `Motors.loosen` hands it over to the physics, with its driver.
 - `web/src/ride/` is input, vehicle physics and collision. A vehicle is a capsule with tyres that hold a certain sideways force, more or less of it by `Handling.ts`.
-- `web/src/ui/` draws the HUD, the minimap and the menus. Both maps come from one drawing (`CityMap.ts`) of the street data the traffic uses and the walls of the tiles that have loaded.
+- `web/src/ui/` draws the HUD, the minimap, the menus and the first loading screen (`Loader.ts`, whose markup is in `index.html` so it shows before any script). Both maps come from one drawing (`CityMap.ts`) of the street data the traffic uses and the walls of the tiles that have loaded.
+- `assets/` has the logo (Archivo turned into outlines), the icon and the two loading pictures. Those are stills from the title camera, flattened and recoloured with ImageMagick, so the title can fade in on top of them.
 - `web/src/render/` draws the vehicles and the people, instanced by model (`Vehicles.ts`, `People.ts`), HDR environments, two shadow cascades, lights and adaptive bloom. Touch devices start on Medium. Low bypasses the HDR post-processing pass.
 - Who somebody is comes from their number (`wardrobe.ts`): look, clothes, height, gait. `Skeleton.ts` blends recorded motion on the CPU and bends arms and legs to reach handlebars, wheels and pegs (`seating.ts`); the graphics card reads the poses from a texture.
 - `web/src/trailer/` is the filmed tour behind `?trailer=1`: four scripted shots in `shots.ts`, no controls. `window.__stepTrailer(frame, fps)` draws any one frame, always the same way, once `window.__trailerReady` is true.
@@ -113,8 +114,8 @@ app streams them.
 ## Data
 
 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL) and [Overture Maps Foundation](https://docs.overturemaps.org/attribution/),
-including Google Open Buildings (CC BY 4.0) and Microsoft ML Buildings (ODbL). The title and pause
-screens show this credit, and so do the first seconds of play. Keep it that way.
+including Google Open Buildings (CC BY 4.0) and Microsoft ML Buildings (ODbL). The credits
+screen in the game says so and has the links. The licence asks for that, so it has to stay.
 
 The vehicles build on models by Hariharan, Daniel Zhabotinsky, ProPolyModels, own.guest, idth006 and Silas6 (CC BY 4.0), the
 people and their motion on work by Quaternius (CC0). The typeface is [Archivo](https://github.com/Omnibus-Type/Archivo) (OFL 1.1). [`credits.html`](web/public/credits.html) has the links; the app must keep linking to it.

@@ -6,8 +6,9 @@ import type { JobId } from '../game/Save'
 import { levels, type Graphics } from '../render/Graphics'
 import { times, type Lighting } from '../render/Lighting'
 import type { CityMap, Paint } from './CityMap'
-import { credit } from './Hud'
+import logo from '../../../assets/logo.svg'
 import { signs, stamp } from './icons'
+import { loader } from './Loader'
 import { ROUTE } from './Radar'
 
 const paint: Paint = { land: '#2b2d49', water: '#1b4256', green: '#2d4148', edge: '#1d1e33', roads: ['#5a5d7a', '#8a8da8', '#c3c5d6'], building: '#373a59' }
@@ -22,13 +23,12 @@ export function createMenu(game: Sandbox, city: CityMap, sky: Lighting, graphics
   const { save } = game, { settings } = save, box = document.createElement('div')
   box.className = 'menu'
   box.innerHTML = `
-    <section class="title"><h1>Colombo</h1><p>Drive, run and get into trouble in the middle of Sri Lanka’s capital. Keep left.</p><nav><button type="button" data-go="play" class="main">Play</button><button type="button" data-go="Controls">Controls</button><button type="button" data-go="Settings">Settings</button></nav></section>
+    <section class="title"><h1><img class="logo" src="${logo}" width="552" height="164" alt="Colombo Theft Auto"></h1><p>Drive, run and get into trouble in the middle of Sri Lanka’s capital.</p><nav><button type="button" data-go="play" class="main">Play</button><button type="button" data-go="Controls">Controls</button><button type="button" data-go="Settings">Settings</button></nav></section>
     <section class="pause" role="dialog" aria-modal="true" aria-label="Paused">
       <header><h2>Paused</h2><p class="sum"></p></header>
       <nav><button type="button" data-go="play">Resume</button>${tabs.map((t) => `<button type="button" data-go="${t}">${t}</button>`).join('')}</nav>
       <div class="pane"></div>
-    </section>
-    <p class="credit on">${credit}</p>`
+    </section>`
   document.body.append(box)
   const el = <T extends HTMLElement = HTMLElement>(s: string) => box.querySelector<T>(s)!
   const pane = el('.pane')
@@ -211,7 +211,7 @@ export function createMenu(game: Sandbox, city: CityMap, sky: Lighting, graphics
       <h3>The police</h3><p>Someone has to see what you did and phone it in. If they do, you get stars. One or two and officers try to arrest you, from three on they shoot. Get out of their sight and the stars flash. Stay hidden until they are gone.</p></div>`
   }
   const about = () => {
-    pane.innerHTML = `<div class="scroll"><h3>Credits</h3><p>${credit}</p><p>Vehicles build on models by Hariharan, Daniel Zhabotinsky, ProPolyModels, own.guest, idth006 and Silas6. People are by Quaternius. The typeface is Archivo by Omnibus-Type.</p></div>`
+    pane.innerHTML = `<div class="scroll"><h3>Credits</h3><p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>, <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noreferrer">Overture Maps</a>, Google, Microsoft. <a href="./credits.html" target="_blank">Models and more</a></p><p>Vehicles build on models by Hariharan, Daniel Zhabotinsky, ProPolyModels, own.guest, idth006 and Silas6. People are by Quaternius. The typeface is Archivo by Omnibus-Type.</p></div>`
   }
   const sum = () => { const { cash, bank } = save.progress; el('.sum').innerHTML = `<span>Bank LKR ${bank.toLocaleString('en-US')}</span><span>Cash LKR ${cash.toLocaleString('en-US')}</span>` }
   const views: Record<Tab, () => void> = { Map: map, Jobs: jobs, Settings: options, Controls: controls, Credits: about }
@@ -228,9 +228,11 @@ export function createMenu(game: Sandbox, city: CityMap, sky: Lighting, graphics
     sum()
     views[tab]()
     for (const b of box.querySelectorAll<HTMLElement>('.pause nav button')) b.ariaCurrent = b.dataset.go === tab ? 'page' : null
-    el('.pause h2').textContent = started ? 'Paused' : 'Colombo'
+    el('.pause h2').textContent = started ? 'Paused' : 'Menu'
     el('.pause [data-go=play]').textContent = started ? 'Resume' : 'Play'
-    el(`.pause [data-go=${tab}]`).focus({ preventScroll: true })
+    const now = el(`.pause [data-go=${tab}]`)
+    now.focus({ preventScroll: true })
+    now.scrollIntoView({ block: 'nearest', inline: 'center' }) // the tabs scroll sideways on a phone
   }
   const close = () => {
     if (!mode) return
@@ -250,7 +252,7 @@ export function createMenu(game: Sandbox, city: CityMap, sky: Lighting, graphics
     else if (go) open('pause', go as Tab)
   })
   addEventListener('keydown', (e) => {
-    if (!mode || e.metaKey || e.ctrlKey || e.altKey) return
+    if (!mode || loader.on || e.metaKey || e.ctrlKey || e.altKey) return
     if (e.code === 'Escape' || e.code === 'KeyP' || (e.code === 'KeyM' && tab === 'Map')) {
       if (mode === 'title' || e.repeat) return
       if (started) close()

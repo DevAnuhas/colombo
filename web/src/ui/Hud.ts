@@ -4,7 +4,6 @@ import { angle, bearing } from '../game/Roads'
 import type { Settings } from '../game/Save'
 import { glyphs, svg } from './icons'
 
-export const credit = `Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>, <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noreferrer">Overture Maps</a>, Google, Microsoft. <a href="./credits.html" target="_blank">Models and more</a>`
 const money = (n: number) => `LKR ${n.toLocaleString('en-US')}`
 const STARS = 5
 
@@ -26,15 +25,14 @@ export function createHud(root: HTMLElement, settings: Settings, act: (what: 'us
     <div class="words"><p class="line" role="status"></p><p class="objective" role="status"></p></div>
     <div class="place"><div class="gauges"></div><p class="speed" hidden></p><p class="name"></p><p class="area"></p></div>
     <div class="banner" role="alert" hidden></div>
-    <p class="loading" role="status">Loading Colombo</p>
-    <p class="credit">${credit}</p>`
+    <p class="loading" role="status"></p>`
   const el = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!
   const text = (node: Element, value: string) => { if (node.textContent !== value) node.textContent = value }
   const show = (node: HTMLElement, on: boolean) => { if (node.hidden === on) node.hidden = !on }
   const lit = (node: HTMLElement, on: boolean) => node.classList.toggle('on', on)
   const health = el('.health'), stamina = el('.stamina'), prompt = el('.prompt'), tip = el('.tip'), offer = el('.offer'), stars = el('.stars'), purse = el('.purse'), arms = el('.arms'), radar = el('.radar'), line = el('.line'), objective = el('.objective')
-  const gauges = el('.gauges'), speed = el('.speed'), name = el('.name'), area = el('.area'), banner = el('.banner'), hurt = el('.hurt'), sight = el('.sight'), loading = el('.loading'), credits = el('.credit'), [bank, cash] = [el('.bank span'), el('.cash span')], html = document.documentElement
-  let last = { money: '', prompt: '', tip: '', gauges: '', banner: null as unknown, district: '', stars: -1 }, rich = 7, here = 0, since = 0
+  const gauges = el('.gauges'), speed = el('.speed'), name = el('.name'), area = el('.area'), banner = el('.banner'), hurt = el('.hurt'), sight = el('.sight'), loading = el('.loading'), [bank, cash] = [el('.bank span'), el('.cash span')], html = document.documentElement
+  let last = { money: '', prompt: '', tip: '', gauges: '', banner: null as unknown, district: '', stars: -1 }, rich = 7, here = 0
   prompt.addEventListener('click', () => act(last.prompt.includes('[F]') ? 'interact' : 'use'))
   offer.addEventListener('click', () => act('fares'))
 
@@ -47,13 +45,8 @@ export function createHud(root: HTMLElement, settings: Settings, act: (what: 'us
       html.classList.toggle('loading', place !== null)
       if (place !== null) text(loading, `Loading ${place}`)
     },
-    fail(message: string) {
-      html.classList.add('loading', 'failed')
-      text(loading, message)
-    },
     update(dt: number, game: Sandbox, yaw: number) {
       const { foot, ride, police, feed, jobs, save: { progress }, over } = game
-      since += dt
       for (const [bar, value] of [[health, foot.hp], [stamina, foot.stamina]] as const) {
         const n = Math.max(0, Math.round(value))
         if (bar.ariaValueNow !== String(n)) { bar.ariaValueNow = String(n); bar.style.setProperty('--full', String(n / 100)) }
@@ -126,7 +119,6 @@ export function createHud(root: HTMLElement, settings: Settings, act: (what: 'us
       html.classList.toggle('on-foot', !ride)
       html.classList.toggle('armed', foot.armed)
       show(radar, settings.radar)
-      lit(credits, since < 12 && !police.stars && !!arms.hidden)
     },
   }
 }

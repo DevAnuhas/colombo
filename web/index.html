@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="loading">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -7,14 +7,14 @@
     <meta name="description" content="An open world in the browser: drive, run and get into trouble in central Colombo. Take fares, race the coast, steal cars to order and lose the police." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="%VITE_SITE%/" />
-    <meta property="og:title" content="Colombo" />
-    <meta property="og:description" content="Drive through central Colombo in 3D, in the browser." />
+    <meta property="og:title" content="Colombo Theft Auto" />
+    <meta property="og:description" content="Drive, run and get into trouble in central Colombo, in the browser." />
     <meta property="og:image" content="%VITE_SITE%/og.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="A red tuk-tuk on a bridge at Galle Face, with Beira Lake and the Lotus Tower behind it" />
     <meta name="twitter:card" content="summary_large_image" />
-    <title>Colombo</title>
+    <title>Colombo Theft Auto</title>
     <link rel="icon" href="../assets/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="stylesheet" href="/src/style.css" />
@@ -22,6 +22,19 @@
   <body>
     <canvas id="view" role="img" aria-label="Third-person view of Colombo"></canvas>
     <main id="hud"></main>
+    <div class="loader">
+      <picture>
+        <source media="(max-aspect-ratio: 1/1)" srcset="../assets/poster-tall.webp" />
+        <img class="poster" src="../assets/poster-wide.webp" alt="" fetchpriority="high" />
+      </picture>
+      <img class="logo" src="../assets/logo.svg" width="552" height="164" alt="Colombo Theft Auto" />
+      <div class="progress">
+        <img src="../assets/icon.svg" width="64" height="64" alt="" />
+        <p role="status">Loading</p>
+        <i role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"></i>
+        <span class="hint"></span>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

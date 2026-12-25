@@ -24,7 +24,7 @@ async function start(scene, options = desktop, query = '?test=1') {
   await page.goto(new URL(query, url).href)
   const settled = async () => {
     await page.waitForTimeout(150)
-    await page.waitForFunction(() => window.sim?.loadedTiles > 0 && !sim.pendingTiles && !document.documentElement.classList.contains('loading'), null, { timeout: 60_000 })
+    await page.waitForFunction(() => window.sim?.loadedTiles > 0 && !sim.pendingTiles && !document.documentElement.classList.contains('loading') && !document.querySelector('.loader'), null, { timeout: 60_000 })
     await page.waitForTimeout(250)
   }
   await settled()
@@ -55,13 +55,11 @@ const begin = (id) => sim.game.jobs.starts.find((s) => s.id === id)
 const scenes = {
   async menu() {
     const t = await start('menu', desktop, '?test=1&title=1'), { page, ev } = t
-    assert.equal(await page.locator('.title h1').textContent(), 'Colombo')
-    assert.ok(await page.locator('.menu > .credit').isVisible(), 'the title shows the map credit')
+    assert.equal(await page.locator('.title h1 img').getAttribute('alt'), 'Colombo Theft Auto')
     assert.equal(await ev(() => sim.playing), false)
     await t.shot('title')
     await page.click('.title nav .main')
     await t.until('Play starts the game', () => sim.playing && document.querySelector('.menu').hidden)
-    assert.ok(await page.locator('#hud .credit').isVisible(), 'the first seconds show the map credit')
     await t.down('w')
     await t.until('driving', () => sim.speed > 4)
     await t.key('m')
@@ -73,6 +71,9 @@ const scenes = {
     await page.click('.pane canvas', { position: { x: 640, y: 420 } })
     await t.until('a click on the map sets a destination', () => sim.target && sim.route.length > 1)
     await t.shot('map')
+    await page.click('.pause nav [data-go=Credits]')
+    assert.ok(await page.locator('.pane a[href="https://www.openstreetmap.org/copyright"]').isVisible() && await page.locator('.pane a[href="./credits.html"]').isVisible(), 'the credits name the map data, which its licence asks for')
+    t.pass('the credits name the map data')
     await page.click('.pause nav [data-go=Settings]')
     await page.click('[data-time=Night]')
     await page.click('[data-set=radar]')

@@ -10,7 +10,9 @@
     "build": "tsc -p web && vite build web",
     "preview": "vite preview web",
     "check": "tsc -p web",
+    "sounds": "node pipeline/sounds.mjs",
     "soak": "node tester/soak.mjs",
+    "verify:sound": "node tester/sound.mjs",
     "verify:game": "node tester/sandbox.mjs",
     "verify": "node tester/verify.mjs",
     "record-trailer": "pnpm build && node scripts/record-trailer.mjs"

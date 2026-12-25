@@ -47,6 +47,8 @@ pnpm dev
 | `pnpm check` | Type check |
 | `pnpm verify [url]` | Headless drive against a running server, at desktop and phone size: streaming, traffic, collision, landmark streets and disabled fast travel, minimap, thumb controls, frame rate, console errors, screenshots in `tester/out/`. For real numbers point it at `pnpm build && pnpm preview`, not the dev server |
 | `pnpm verify:game [url]` | Playwright sandbox checks on desktop and mobile. Defaults to the production preview at port 4173. Includes both jobs, wanted stars, controls, FPS and four screenshots in `tester/out/` |
+| `pnpm verify:sound [scene]` | Renders a drive in each vehicle and a street scene through the real mixer to `tester/out/sound-*.wav`. Listen to those after touching the sound |
+| `pnpm sounds` | Downloads the recordings and cuts them again into `web/src/sounds/`. Needs ffmpeg. The table at the top of `pipeline/sounds.mjs` says where each one comes from |
 | `pnpm record-trailer` | Films `?trailer=1` of a fresh build into `trailer.mp4`: 16 s, 1080p, under 20 MB, ready for X. Fails on any page error. Takes about two minutes and needs [ffmpeg](https://ffmpeg.org) |
 | `pnpm soak [traffic\|drives\|bridges] [seed]` | No browser: 150 minutes of traffic checked for overlaps, jams, red lights and one-way streets, 1,500 random drives checked for a wedged tuk-tuk, then every way over a raised bridge or flyover checked for bumps and obstacles. Takes a few minutes; run one traffic seed (4, 11 or 12) per terminal to save time |
 

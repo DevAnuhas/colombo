@@ -38,6 +38,7 @@ export class Sandbox {
   air = 0
   private vy = 0
   private honk = 0
+  private throttle = 0
   private pavement = 0
   private scooter = false
   private readonly bounds
@@ -164,6 +165,7 @@ export class Sandbox {
   }
   step(dt: number, input: Controls & { sprint: boolean }, yaw: number) {
     const p = this.player
+    this.throttle = input.throttle
     if (this.kind) {
       const hits = p.collisions,
         impact = Math.abs(p.speed)
@@ -281,6 +283,15 @@ export class Sandbox {
     this.crowd.update(p, !!car && this.pavement > 0, this.honk > 0, dt, people)
     people.finish()
     this.lights.update(now, night, p, car, others, police.patrols, this.jobs.target, this.jobs.active === 'run')
-    this.sound.update?.(this.sound.muted, car, this.honk > 0, police.stars > 0, p.x < 170 || p.z > 1740)
+    const { elements: e } = camera.matrixWorld
+    this.sound.update({
+      car,
+      throttle: this.throttle,
+      honk: this.honk > 0,
+      siren: police.stars ? Math.max(0, ...police.patrols.map((c) => 1 - distance(c, p) / 210)) : 0,
+      coastal: p.x < 170 || p.z > 1740,
+      ear: { x: camera.position.x, z: camera.position.z, heading: Math.atan2(-e[8], e[10]) },
+      others,
+    })
   }
 }

@@ -1,0 +1,158 @@
+{
+ "edge": 0.1,
+ "engines": {
+  "car": {
+   "on": [
+    {
+     "name": "car-on-0",
+     "hz": 23.08,
+     "seconds": 1.81828
+    },
+    {
+     "name": "car-on-1",
+     "hz": 91.02,
+     "seconds": 1.12971
+    },
+    {
+     "name": "car-on-2",
+     "hz": 111.71,
+     "seconds": 1.35388
+    },
+    {
+     "name": "car-on-3",
+     "hz": 144.72,
+     "seconds": 1.40154
+    },
+    {
+     "name": "car-on-4",
+     "hz": 176.4,
+     "seconds": 1.21798
+    },
+    {
+     "name": "car-on-5",
+     "hz": 198.43,
+     "seconds": 0.9117
+    }
+   ],
+   "off": [
+    {
+     "name": "car-off-0",
+     "hz": 23.4,
+     "seconds": 1.44918
+    },
+    {
+     "name": "car-off-1",
+     "hz": 89.9,
+     "seconds": 0.81224
+    },
+    {
+     "name": "car-off-2",
+     "hz": 122.06,
+     "seconds": 0.90499
+    },
+    {
+     "name": "car-off-3",
+     "hz": 165.49,
+     "seconds": 0.90039
+    }
+   ]
+  },
+  "tuktuk": {
+   "on": [
+    {
+     "name": "tuktuk-on-0",
+     "hz": 15.68,
+     "seconds": 1.08422
+    },
+    {
+     "name": "tuktuk-on-1",
+     "hz": 23.55,
+     "seconds": 1.40374
+    },
+    {
+     "name": "tuktuk-on-2",
+     "hz": 28.43,
+     "seconds": 1.05571
+    },
+    {
+     "name": "tuktuk-on-3",
+     "hz": 35.89,
+     "seconds": 1.61912
+    },
+    {
+     "name": "tuktuk-on-4",
+     "hz": 37.85,
+     "seconds": 1.18156
+    }
+   ]
+  },
+  "bus": {
+   "on": [
+    {
+     "name": "bus-on-0",
+     "hz": 29.91,
+     "seconds": 1.79848
+    },
+    {
+     "name": "bus-on-1",
+     "hz": 57.27,
+     "seconds": 0.67111
+    },
+    {
+     "name": "bus-on-2",
+     "hz": 89.2,
+     "seconds": 0.75395
+    },
+    {
+     "name": "bus-on-3",
+     "hz": 117.36,
+     "seconds": 0.84281
+    }
+   ]
+  },
+  "bike": {
+   "on": [
+    {
+     "name": "bike-on-0",
+     "hz": 9.95,
+     "seconds": 1.6088
+    },
+    {
+     "name": "bike-on-1",
+     "hz": 41.33,
+     "seconds": 0.57984
+    },
+    {
+     "name": "bike-on-2",
+     "hz": 54.76,
+     "seconds": 0.73399
+    }
+   ]
+  }
+ },
+ "rings": {
+  "horn-car": 0.16,
+  "skid": 0.95,
+  "horn-bus": 0.62,
+  "siren": 1.50501,
+  "horn-tuktuk": 0.9,
+  "coast": 28,
+  "street": 30
+ },
+ "takes": {
+  "crash": 5,
+  "bump": 4,
+  "glass": 3,
+  "shot": 2,
+  "reload": 1,
+  "boom": 1,
+  "door": 1,
+  "open": 1,
+  "punch": 3,
+  "step": 4,
+  "man": 5,
+  "woman": 6,
+  "gasp": 3,
+  "hurt": 5
+ }
+}
